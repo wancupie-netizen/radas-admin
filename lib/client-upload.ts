@@ -1,7 +1,7 @@
 export function mediaURL(source: string) {
   return source.replace(/^\/media\//, '/sales-media/').replace(/^\/assets\//, '/sales-assets/');
 }
-export async function uploadImage(file: File): Promise<{ src: string }> {
+export async function uploadImage(file: File): Promise<{ src: string; optimizationFailed?: boolean }> {
   if (file.size <= 4 * 1024 * 1024) {
     const form = new FormData();
     form.append('image', file);

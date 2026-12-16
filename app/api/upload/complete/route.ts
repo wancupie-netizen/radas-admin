@@ -1,3 +1,5 @@
+import { optimizeImage } from '../../../../lib/optimize-image';
+import { bucket as mediaStore } from '../../../../lib/content';
 import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { owner, sameOrigin } from '../../../../lib/content';
 import { storageClient, storageConfig } from '../../../../lib/storage';
@@ -23,6 +25,7 @@ export async function POST(request: Request) {
     else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) extension = 'jpg';
     else if (new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP') extension = 'webp';
     if (!extension || !key.endsWith('.' + extension) || object.ContentType !== (extension === 'jpg' ? 'image/jpeg' : 'image/' + extension)) throw new Error('Invalid image');
-    return Response.json({ src: '/' + key }, { headers });
+    try { return Response.json(await optimizeImage(mediaStore(), key, bytes), { headers }); }
+    catch { return Response.json({ src: '/' + key, optimizationFailed:true }, { headers }); }
   } catch { return Response.json({ error: 'Gambar tidak dapat disahkan. Cuba upload semula.' }, { status: 400, headers }); }
 }
