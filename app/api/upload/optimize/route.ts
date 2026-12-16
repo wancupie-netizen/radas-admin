@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   if (
     !/^\/media\/[a-z0-9-]+\.(png|jpg|webp)$/.test(src) ||
     src.length > 150 ||
-    /-v1-\d+x\d+\./.test(src)
+    /-(?:v2-|small2-)/.test(src)
   )
     return new Response(null, { status: 400 });
   const store = bucket();

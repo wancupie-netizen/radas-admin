@@ -1,4 +1,5 @@
 'use client';
+import { responsiveSources } from '../../lib/responsive-images';
 import { useState } from 'react';
 import { mediaURL } from '../../lib/client-upload';
 import type { Block } from '../../lib/page-model';
@@ -23,7 +24,7 @@ export default function ImageOptimizer({
         .filter(
           (s) =>
             /^\/media\/[a-z0-9-]+\.(png|jpg|webp)$/.test(s) &&
-            !/-v1-\d+x\d+\./.test(s),
+            !/-(?:v2-|small2-)/.test(s),
         ),
     ),
   ];
@@ -42,10 +43,17 @@ export default function ImageOptimizer({
         });
         if (!res.ok) throw Error();
         const data: unknown = await res.json();
-        if (!data || typeof data !== "object" ||
-            !("src" in data) || typeof data.src !== "string" ||
-            !("before" in data) || typeof data.before !== "number" ||
-            !("after" in data) || typeof data.after !== "number") throw Error();
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          !('src' in data) ||
+          typeof data.src !== 'string' ||
+          !('before' in data) ||
+          typeof data.before !== 'number' ||
+          !('after' in data) ||
+          typeof data.after !== 'number'
+        )
+          throw Error();
         const { src, before, after } = data;
         setResults((prev) => [...prev, { original, src, before, after }]);
       } catch {
@@ -71,8 +79,8 @@ export default function ImageOptimizer({
         Optimumkan gambar sedia ada ({sources.length})
       </summary>
       <p>
-        Salinan baharu disimpan secara berasingan. Semak sebelum guna dalam
-        draf. Halaman live kekal sehingga diterbitkan.
+        Versi 480px dan 832px disimpan berasingan jika lebih kecil. Semak
+        sebelum guna dalam draf. Halaman live kekal sehingga diterbitkan.
       </p>
       <button type="button" disabled={busy || running} onClick={run}>
         {running ? 'Memproses…' : 'Proses gambar'}
@@ -93,12 +101,20 @@ export default function ImageOptimizer({
           <a href={mediaURL(r.src)} target="_blank" rel="noopener">
             {r.src === r.original ? 'Kekal' : 'Semak'} {size(r.after)}
           </a>
+          {responsiveSources(mediaURL(r.src))
+            .slice(0, -1)
+            .map((v) => (
+              <a key={v.width} href={v.src} target="_blank" rel="noopener">
+                {' '}
+                · {v.width}px
+              </a>
+            ))}
         </div>
       ))}
       {changes.size > 0 && (
         <>
           <p>
-            Jumlah diproses{' '}
+            Jumlah saiz fail utama{' '}
             {size(results.reduce((sum, r) => sum + r.before, 0))} →{' '}
             {size(results.reduce((sum, r) => sum + r.after, 0))}
           </p>
