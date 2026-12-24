@@ -4,7 +4,7 @@ import './admin-header.css';
 export default function AdminHeader({
   active,
 }: {
-  active: 'products' | 'traffic';
+  active: 'products' | 'traffic' | 'profit';
 }) {
   return (
     <header className="radas-admin-header">
@@ -24,6 +24,9 @@ export default function AdminHeader({
           aria-current={active === 'traffic' ? 'page' : undefined}
         >
           Statistik Trafik
+        </a>
+        <a href="/admin/untung" aria-current={active === 'profit' ? 'page' : undefined}>
+          Untung Shopee
         </a>
       </nav>
 

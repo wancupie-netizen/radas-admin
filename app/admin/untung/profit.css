@@ -1,0 +1,13 @@
+.profit { background:#f4f7f4; color:#123f32; font:16px/1.5 Arial,sans-serif; padding:clamp(16px,5vw,60px) 14px; min-height:85vh }
+.profit section { max-width:500px; margin:auto; padding:clamp(18px,4vw,36px); background:white; border:1px solid #dae5df; border-radius:20px }
+.profit small { letter-spacing:2px; font-weight:bold; color:#776022 }
+.profit h1 { margin:4px 0; font-size:30px }
+.profit p { color:#52685b; margin:10px 0; font-size:14px }
+.profit label { display:block; font-weight:bold; margin:18px 0 4px }
+.profit input { display:block; box-sizing:border-box; width:100%; margin-top:6px; font-size:20px; padding:12px; border:1px solid #92aa9d; border-radius:9px }
+.profit em { color:#a42b18; font-size:14px }
+.profit-total { margin:24px 0 10px; background:#123f32; color:white; padding:20px; border-radius:14px; font-variant-numeric:tabular-nums }
+.profit-total div { display:flex; flex-wrap:wrap; justify-content:space-between; margin-bottom:5px }
+.profit-total hr { border:0; border-top:1px solid #ffffff44; margin:16px 0 }
+.profit-total strong { display:block; font-size:clamp(26px,6vw,40px); color:#f8d98e; overflow-wrap:anywhere }
+.profit button { background:#edf4ee; color:#123f32; font:inherit; border:0; border-radius:9px; padding:11px; width:100%; cursor:pointer }

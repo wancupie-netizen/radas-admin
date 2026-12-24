@@ -88,7 +88,7 @@
   color: #52685b;
   opacity: 1;
 }
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .radas-admin-header {
     grid-template-columns: 1fr auto;
     gap: 14px;
@@ -100,6 +100,7 @@
   .radas-admin-nav {
     grid-column: 1 / -1;
     grid-row: 2;
+    flex-wrap: wrap;
   }
   .radas-admin-nav a {
     flex: 1;
