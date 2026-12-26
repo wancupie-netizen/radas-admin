@@ -58,7 +58,7 @@ export const productSchema = z.object({
   demo: field,
 });
 export type Product = z.infer<typeof productSchema>;
-const confirmed = productSchema.refine((p) => !!p.name && !!(p.facts || p.appearance));
+export const confirmed = productSchema.refine((p) => !!p.name && !!(p.facts || p.appearance));
 export const hooksSchema = z.object({ hooks: z.array(line).length(3) });
 export const scriptSchema = hooksSchema.extend({
   body: z.string().trim().min(1).max(2000),

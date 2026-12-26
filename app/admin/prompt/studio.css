@@ -393,3 +393,83 @@
     padding-inline: 5px;
   }
 }
+.ps .post-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.ps .post-check input[type='checkbox'] {
+  flex: none;
+  padding: 0;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--green);
+}
+.ps .post-extras {
+  align-self: center;
+}
+.ps .post-dialog {
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  padding: 24px;
+  width: min(680px, 94vw);
+  max-height: 88dvh;
+  border-radius: 16px;
+  overscroll-behavior: contain;
+  margin: auto;
+}
+.ps .post-dialog::backdrop {
+  background: #0b251c88;
+}
+.ps .post-dialog .ps-fields,
+.ps .post-dialog .ps-head:not(:first-child) {
+  margin-block: 16px;
+}
+.ps .post-entry {
+  padding: 16px 0;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.ps .post-entry > div {
+  margin-top: 6px;
+}
+.ps .post-entry button {
+  padding: 8px 12px;
+}
+.ps .post-delete {
+  color: #9e3623;
+}
+.ps .post-preview {
+  padding: 14px;
+  margin-top: 12px;
+  background: #eff8f2;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.ps .post-draft summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--green);
+}
+.ps .post-draft .ps-row {
+  margin-top: 8px;
+}
+.ps .post-draft textarea {
+  background: #fafcfb;
+}
+.ps .post-dialog .ps-row {
+  gap: 8px;
+}
+@media (max-width: 500px) {
+  .ps .post-dialog {
+    padding: 16px;
+  }
+  .ps .post-draft button {
+    padding: 9px;
+  }
+  .ps .post-extras {
+    margin-block: 8px;
+  }
+}

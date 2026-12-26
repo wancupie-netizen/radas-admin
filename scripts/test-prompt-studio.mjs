@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkURL, publicAddress, extractProductText } from '../app/api/prompt/product-link.ts';
 import { defaults, renderPrompt, requestSchema, timeRange } from '../lib/prompt-studio.ts';
+import {
+  initialOptions,
+  postsSchema,
+  bookSchema,
+  hookFields,
+  shortlist,
+  fillHook,
+  platforms,
+  guessNiche,
+} from '../lib/posting.ts';
+import { seedHooks } from '../lib/posting-seed.ts';
+import { makePosts } from '../app/api/prompt/posts/generate.ts';
 import { generate } from '../app/api/prompt/engine.ts';
 
 // Avoid inheriting real credentials from the shell running this suite.
@@ -64,7 +76,8 @@ test('metadata, visible text and product offers remain, scripts and trackers are
       '<script type="application/ld+json">{"@graph":[{"@type":"Product","offers":{"price":45,"priceCurrency":"MYR"}}]}</script>' +
       '<nav>SKIP</nav><script>SKIP</script><h1>Boleh lipat</h1>https://example.org/tracking',
   );
-  for (const s of ['Kipas & lampu', 'USB-C', '45', 'MYR', 'Boleh lipat']) assert.ok(text.includes(s));
+  for (const s of ['Kipas & lampu', 'USB-C', '45', 'MYR', 'Boleh lipat'])
+    assert.ok(text.includes(s));
   assert.doesNotMatch(text, /SKIP|tracking/);
 });
 
@@ -227,4 +240,98 @@ test('OpenAI setup, direct text and vision, no provider fallback or secret expos
     assert.equal(body.store, false);
     assert.equal(body.response_format.json_schema.strict, true);
   }
+});
+
+test('posting library validates all six groups, filters niche and rotates active hooks', () => {
+  const rows = bookSchema.parse(seedHooks);
+  assert.equal(new Set(rows.map((h) => h.id)).size, 162);
+  assert.equal(rows.length, 162);
+  assert.deepEqual(
+    ['A', 'R', 'B', 'M', 'G', 'J'].map(
+      (prefix) => rows.filter((h) => h.id.startsWith(prefix)).length,
+    ),
+    [30, 25, 20, 50, 12, 25],
+  );
+  assert.equal(new Set(rows.map((h) => h.technique)).size, 11);
+  assert.equal(guessNiche({ ...product, name: 'Sambal ikan bilis' }), 'Makanan & minuman');
+  const limited = [
+    rows[0],
+    { ...rows[1], active: false },
+    { ...rows[2], last: 1 },
+    rows.find((h) => h.id === 'R01'),
+  ];
+  for (const mode of ['Auto Smart', 'Random']) {
+    assert.deepEqual(shortlist(limited, product, { ...initialOptions, mode }), [rows[0]]);
+  }
+  assert.equal(hookFields.safeParse({ ...rows[0], text: 'Lihat [url]' }).success, false);
+  assert.equal(
+    hookFields.safeParse({ ...rows[0], text: 'Lihat https://example.org' }).success,
+    false,
+  );
+});
+
+test('strict openings require resolved fields and confirmation for flagged claims', () => {
+  const o = { ...initialOptions, mode: 'Manual', manual: 'A06', format: 'Strict' };
+  assert.equal(shortlist(seedHooks, product, o).length, 0);
+  o.verified = true;
+  assert.equal(shortlist(seedHooks, { ...product, price: '' }, o).length, 0);
+  const [selected] = shortlist(seedHooks, product, o);
+  assert.match(fillHook(selected, product, o.niche), /RM45/);
+  assert.equal(shortlist(seedHooks, product, { ...o, manual: 'B20' }).length, 0);
+  assert.equal(shortlist(seedHooks, product, { ...o, manual: 'M01' }).length, 0);
+  assert.ok(shortlist(seedHooks, product, { ...o, mode: 'Auto Smart' }).every((h) => !h.proof));
+});
+
+test('one call covers three platforms, preserves custom CTA and keeps links local', async (t) => {
+  process.env.OPENAI_API_KEY = 'test-only';
+  t.after(() => {
+    delete process.env.OPENAI_API_KEY;
+  });
+  const options = {
+    ...initialOptions,
+    mode: 'Manual',
+    manual: 'A07',
+    format: 'Strict',
+    cta: 'Tengok di sini',
+    link: 'https://example.org/affiliate?ref=abc',
+  };
+  const request = postsSchema.parse({
+    action: 'posts',
+    product,
+    script: '',
+    options,
+    platforms,
+    version: 'seed-v1',
+  });
+  const send = t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    assert.ok(!body.includes(options.link));
+    const data = JSON.parse(JSON.parse(body).messages[1].content[0].text);
+    const content = { hookId: data.candidates[0].id };
+    for (const p of data.platforms) content[p] = p + ' 🔥 #promo https://fake.invalid';
+    return Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] });
+  });
+  const { posts, used } = await makePosts(request, seedHooks);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(used, options.manual);
+  for (const p of platforms) {
+    assert.match(posts[p].template, /Kipas/);
+    assert.equal(posts[p].text, [posts[p].template, p, options.cta, options.link].join('\n\n'));
+  }
+  const single = await makePosts({ ...request, platforms: ['Threads'] }, seedHooks);
+  assert.deepEqual(Object.keys(single.posts), ['Threads']);
+  assert.equal(
+    postsSchema.safeParse({ ...request, platforms: ['Threads', 'Threads'] }).success,
+    false,
+  );
+  assert.equal(
+    postsSchema.safeParse({ ...request, options: { ...options, link: 'javascript:alert(1)' } })
+      .success,
+    false,
+  );
+  send.mock.mockImplementationOnce(async () =>
+    Response.json({
+      choices: [{ message: { content: JSON.stringify({ hookId: 'bad', Threads: 'Text' }) } }],
+    }),
+  );
+  await assert.rejects(makePosts({ ...request, platforms: ['Threads'] }, seedHooks), /ID hook/);
 });

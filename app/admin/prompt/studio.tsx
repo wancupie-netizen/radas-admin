@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Clipboard,
   Clapperboard,
   ImagePlus,
   Link2,
@@ -27,6 +26,9 @@ import {
   type Settings,
   type StudioRequest,
 } from '../../../lib/prompt-studio';
+import { CopyButton } from './copy-button';
+import { LibraryButton } from './hook-library';
+import { PostPanel } from './post-panel';
 import { prepareImage } from './image';
 
 const labels = {
@@ -50,29 +52,10 @@ const fields = {
   angle: 'Sudut jualan',
   demo: 'Cara demonstrasi',
 };
-const steps = ['Sumber', 'Semakan', 'Skrip', 'Prompt'];
+const steps = ['Sumber', 'Semakan', 'Skrip', 'Prompt', 'Posting'];
 const keys = <T extends object>(obj: T) => Object.keys(obj) as Array<keyof T>;
 const replaceLine = (lines: string[], i: number, value: string) =>
   lines.map((x, j) => (i === j ? value : x));
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [message, setMessage] = useState('');
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setMessage('Disalin');
-    } catch {
-      setMessage('Pilih teks dan salin secara manual');
-    }
-    setTimeout(() => setMessage(''), 2500);
-  }
-  return (
-    <button type="button" disabled={!text.trim()} onClick={copy} aria-live="polite">
-      {message === 'Disalin' ? <Check /> : <Clipboard />}
-      {message || label}
-    </button>
-  );
-}
 
 export default function Studio() {
   const [version, reset] = useState(0);
@@ -97,6 +80,8 @@ function Editor({ reset }: { reset: () => void }) {
   }
   const [busy, wait] = useState('');
   const [step, setStep] = useState(0);
+  const [postFrom, setPostFrom] = useState<1 | 3>();
+  const done = (i: number) => i < step && !(step === 4 && postFrom === 1 && i > 1);
   const silent = settings.audio === 'Senyap';
   const hook = script?.hooks[selected] || '';
   const spoken = script ? [hook, script.body].join('\n') : '';
@@ -121,7 +106,9 @@ function Editor({ reset }: { reset: () => void }) {
       setImages([...images, ...next]);
     } catch (e) {
       fail(
-        e instanceof Error && !(e instanceof DOMException) ? e.message : 'Gambar tidak dapat dibaca.',
+        e instanceof Error && !(e instanceof DOMException)
+          ? e.message
+          : 'Gambar tidak dapat dibaca.',
       );
     } finally {
       wait('');
@@ -152,9 +139,11 @@ function Editor({ reset }: { reset: () => void }) {
         shots: string[];
         prompt: string;
       };
-      if (!res.ok || data.error) return fail(data.error || 'Permintaan gagal. Cuba lagi.', data.code);
+      if (!res.ok || data.error)
+        return fail(data.error || 'Permintaan gagal. Cuba lagi.', data.code);
       switch (input.task) {
         case 'analyze':
+          setPostFrom(undefined);
           setProduct(data.product);
           warn(data.warning);
           go(1);
@@ -178,6 +167,13 @@ function Editor({ reset }: { reset: () => void }) {
     } finally {
       wait('');
     }
+  }
+
+  function openPosts(from: 1 | 3) {
+    if (!product?.name.trim() || !(product.facts.trim() || product.appearance.trim()))
+      return fail('Isi nama produk dan sekurang-kurangnya satu ciri atau rupa produk.');
+    setPostFrom(from);
+    go(4);
   }
 
   function advance() {
@@ -215,7 +211,9 @@ function Editor({ reset }: { reset: () => void }) {
                     type="button"
                     key={v}
                     aria-pressed={settings.duration === v}
-                    onClick={() => setSettings({ ...settings, duration: v as Settings['duration'] })}
+                    onClick={() =>
+                      setSettings({ ...settings, duration: v as Settings['duration'] })
+                    }
                   >
                     {v}s
                   </button>
@@ -272,34 +270,37 @@ function Editor({ reset }: { reset: () => void }) {
         <div className="ps-head">
           <div>
             <h1>AI Prompt Studio</h1>
-            <p>Sediakan skrip dan prompt video untuk disalin ke NexaBot.</p>
+            <p>Sediakan skrip, prompt NexaBot dan ayat posting.</p>
           </div>
-          {Boolean(source || step) && (
-            <button
-              type="button"
-              disabled={!!busy}
-              onClick={() => {
-                if (window.confirm('Kosongkan semua input dan hasil sesi ini?')) reset();
-              }}
-            >
-              <RotateCcw />
-              Mula semula
-            </button>
-          )}
+          <div className="ps-row">
+            {step === 0 && <LibraryButton disabled={!!busy} />}
+            {Boolean(source || step) && (
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  if (window.confirm('Kosongkan semua input dan hasil sesi ini?')) reset();
+                }}
+              >
+                <RotateCcw />
+                Mula semula
+              </button>
+            )}
+          </div>
         </div>
         <ol>
           {steps.map((s, i) => (
             <li
               key={s}
               aria-current={i === step ? 'step' : undefined}
-              className={i < step ? 'done' : ''}
+              className={done(i) ? 'done' : ''}
             >
-              <b>{i < step ? <Check /> : i + 1}</b>
+              <b>{done(i) ? <Check /> : i + 1}</b>
               {s}
             </li>
           ))}
         </ol>
-        <fieldset disabled={!!busy} aria-busy={!!busy}>
+        <fieldset hidden={step === 4} disabled={!!busy} aria-busy={!!busy}>
           <div className="ps-grid">
             {step === 0 && (
               <section>
@@ -321,8 +322,8 @@ function Editor({ reset }: { reset: () => void }) {
                   </div>
                 </label>
                 <p>
-                  Jika kedai menyembunyikan harga atau ciri produk, tambah tangkap layar atau nota di
-                  bawah.
+                  Jika kedai menyembunyikan harga atau ciri produk, tambah tangkap layar atau nota
+                  di bawah.
                 </p>
                 <div className="ps-images">
                   {images.map((src, i) => (
@@ -371,8 +372,8 @@ function Editor({ reset }: { reset: () => void }) {
                   />
                 </label>
                 <p>
-                  Mana-mana satu sumber memadai. Kandungan dihantar kepada AI untuk dianalisis. Elakkan
-                  data peribadi.
+                  Mana-mana satu sumber memadai. Kandungan dihantar kepada AI untuk dianalisis.
+                  Elakkan data peribadi.
                 </p>
               </section>
             )}
@@ -415,7 +416,10 @@ function Editor({ reset }: { reset: () => void }) {
                         value={v}
                         onFocus={() => select(i)}
                         onChange={(e) =>
-                          setScript({ ...script, hooks: replaceLine(script.hooks, i, e.target.value) })
+                          setScript({
+                            ...script,
+                            hooks: replaceLine(script.hooks, i, e.target.value),
+                          })
                         }
                       />
                     </label>
@@ -461,7 +465,10 @@ function Editor({ reset }: { reset: () => void }) {
                         value={v}
                         maxLength={800}
                         onChange={(e) =>
-                          setScript({ ...script, shots: replaceLine(script.shots, i, e.target.value) })
+                          setScript({
+                            ...script,
+                            shots: replaceLine(script.shots, i, e.target.value),
+                          })
                         }
                       />
                     </label>
@@ -493,8 +500,8 @@ function Editor({ reset }: { reset: () => void }) {
                   onChange={(e) => setPrompt(e.target.value)}
                 />
                 <p>
-                  Salin prompt ke NexaBot dan lampirkan gambar rujukan produk di sana. Jana semula prompt
-                  akan menggantikan suntingan prompt sahaja.
+                  Salin prompt ke NexaBot dan lampirkan gambar rujukan produk di sana. Jana semula
+                  prompt akan menggantikan suntingan prompt sahaja.
                 </p>
                 <div className="ps-row">
                   <CopyButton text={spoken} label="Salin skrip" />
@@ -540,7 +547,17 @@ function Editor({ reset }: { reset: () => void }) {
               </button>
             )}
             <small>Hasil tidak disimpan secara automatik.</small>
-            <button type="button" className="ps-primary" onClick={advance} aria-live="polite">
+            {step === 1 && (
+              <button type="button" onClick={() => openPosts(1)}>
+                Terus ke posting
+              </button>
+            )}
+            <button
+              type="button"
+              className={step === 3 ? '' : 'ps-primary'}
+              onClick={advance}
+              aria-live="polite"
+            >
               {busy ? (
                 <>
                   <LoaderCircle className="ps-spin" />
@@ -554,8 +571,26 @@ function Editor({ reset }: { reset: () => void }) {
                 </>
               )}
             </button>
+            {step === 3 && (
+              <button type="button" className="ps-primary" onClick={() => openPosts(3)}>
+                Ayat posting <ArrowRight />
+              </button>
+            )}
           </div>
         </fieldset>
+        {product && postFrom && (
+          <div hidden={step !== 4}>
+            <PostPanel
+              product={product}
+              url={url.trim()}
+              language={settings.language}
+              script={postFrom === 3 ? spoken : ''}
+              back={() => go(postFrom)}
+              busy={busy}
+              wait={wait}
+            />
+          </div>
+        )}
       </div>
     </main>
   );
