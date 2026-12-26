@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   try {
     return reply(await generate(parsed.data));
   } catch (e) {
-    if (e instanceof StudioError) return reply({ error: e.message }, 422);
+    if (e instanceof StudioError) return reply({ error: e.message, code: e.code }, 422);
     return reply({ error: 'AI tidak dapat dihubungi. Cuba lagi sebentar nanti.' }, 502);
   }
 }

@@ -129,3 +129,33 @@ test('gateway response contract, fallback, regeneration and invalid replies', as
   result = {};
   await assert.rejects(generate(input), /tidak lengkap/);
 });
+
+test('Gateway auth, card verification and plan errors stay distinct and private', async (t) => {
+  const previous = process.env.AI_GATEWAY_API_KEY;
+  process.env.AI_GATEWAY_API_KEY = 'mock-auth';
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_GATEWAY_API_KEY;
+    else process.env.AI_GATEWAY_API_KEY = previous;
+  });
+  const gateway = t.mock.method(globalThis, 'fetch');
+  for (const [status, reason, message, verification] of [
+    [401, 'invalid token', /token projek/, false],
+    [403, 'credit_card_verification_required', /pengesahan kad/, true],
+    [403, 'A valid payment method is required for free tier', /pengesahan kad/, true],
+    [403, 'Model not included on the free tier', /kelayakan model/, false],
+    [403, 'Team model allowlist', /peraturan/, false],
+    [403, 'Forbidden', /menolak akses/, false],
+    [402, 'Insufficient funds', /tidak mencukupi/, false],
+    [429, 'Busy', /Had AI/, false],
+  ]) {
+    gateway.mock.mockImplementationOnce(async () =>
+      Response.json({ error: { message: reason + ' REDACT-THIS' } }, { status }),
+    );
+    await assert.rejects(generate(input), (err) => {
+      assert.match(err.message, message);
+      assert.doesNotMatch(err.message, /REDACT-THIS|mock-auth/);
+      assert.equal(err.code === 'gateway_verification', verification);
+      return true;
+    });
+  }
+});

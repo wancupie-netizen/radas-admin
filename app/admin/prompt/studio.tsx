@@ -89,7 +89,12 @@ function Editor({ reset }: { reset: () => void }) {
   const [selected, select] = useState(0);
   const [prompt, setPrompt] = useState('');
   const [warning, warn] = useState('');
-  const [error, fail] = useState('');
+  const [error, setError] = useState('');
+  const [verification, setVerification] = useState(false);
+  function fail(message: string, code?: string) {
+    setError(message);
+    setVerification(code === 'gateway_verification');
+  }
   const [busy, wait] = useState('');
   const [step, setStep] = useState(0);
   const silent = settings.audio === 'Senyap';
@@ -139,6 +144,7 @@ function Editor({ reset }: { reset: () => void }) {
       });
       const data = (await res.json()) as {
         error?: string;
+        code?: string;
         product: Product;
         warning: string;
         hooks: string[];
@@ -146,7 +152,7 @@ function Editor({ reset }: { reset: () => void }) {
         shots: string[];
         prompt: string;
       };
-      if (!res.ok || data.error) return fail(data.error || 'Permintaan gagal. Cuba lagi.');
+      if (!res.ok || data.error) return fail(data.error || 'Permintaan gagal. Cuba lagi.', data.code);
       switch (input.task) {
         case 'analyze':
           setProduct(data.product);
@@ -500,6 +506,18 @@ function Editor({ reset }: { reset: () => void }) {
           {error && (
             <p className="ps-alert" role="alert">
               {error}
+              {verification && (
+                <>
+                  {' '}
+                  <a
+                    href="https://vercel.com/biscotto-malaysia/ai-gateway"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Semak AI Gateway di Vercel ↗
+                  </a>
+                </>
+              )}
             </p>
           )}
           <div className="ps-bottom">
