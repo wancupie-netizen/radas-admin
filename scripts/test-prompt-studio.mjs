@@ -4,6 +4,15 @@ import { checkURL, publicAddress, extractProductText } from '../app/api/prompt/p
 import { defaults, renderPrompt, requestSchema, timeRange } from '../lib/prompt-studio.ts';
 import { generate } from '../app/api/prompt/engine.ts';
 
+// Avoid inheriting real credentials from the shell running this suite.
+for (const name of [
+  'OPENAI_API_KEY',
+  'OPENAI_PROMPT_MODEL',
+  'AI_GATEWAY_API_KEY',
+  'PROMPT_STUDIO_PROVIDER',
+])
+  delete process.env[name];
+
 const product = {
   name: 'Kipas',
   price: 'RM45',
@@ -157,5 +166,65 @@ test('Gateway auth, card verification and plan errors stay distinct and private'
       assert.equal(err.code === 'gateway_verification', verification);
       return true;
     });
+  }
+});
+
+test('OpenAI setup, direct text and vision, no provider fallback or secret exposure', async (t) => {
+  const send = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('unexpected fetch');
+  });
+  await assert.rejects(generate(input), { code: 'openai_setup' });
+  assert.equal(send.mock.callCount(), 0);
+  process.env.OPENAI_API_KEY = '  mock-openai-only  ';
+  process.env.AI_GATEWAY_API_KEY = 'mock-gateway-only';
+  t.after(() => {
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.AI_GATEWAY_API_KEY;
+  });
+  const image = 'data:image/jpeg;base64,/9j/AA==';
+  const mockSuccess = (content) =>
+    send.mock.mockImplementationOnce(async () =>
+      Response.json({ choices: [{ message: { content: JSON.stringify(content) } }] }),
+    );
+  mockSuccess(product);
+  assert.deepEqual(
+    (await generate({ task: 'analyze', url: '', notes: 'Kipas', images: [image] })).product,
+    product,
+  );
+  const first = JSON.parse(send.mock.calls[0].arguments[1].body);
+  assert.equal(first.messages[1].content[1].image_url.url, image);
+  mockSuccess({ hooks: ['A', 'B', 'C'], body: input.body, shots: input.shots });
+  assert.equal((await generate({ ...input, task: 'script' })).body, input.body);
+  mockSuccess(visuals);
+  assert.equal((await generate(input)).prompt, renderPrompt(input, visuals));
+  for (const [status, code, expected] of [
+    [401, 'invalid_api_key', /API key/],
+    [403, 'forbidden', /akses projek/],
+    [429, 'insufficient_quota', /Kuota/],
+    [429, 'rate_limit_exceeded', /Had permintaan/],
+    [500, 'internal_error', /OpenAI gagal/],
+  ]) {
+    const before = send.mock.callCount();
+    send.mock.mockImplementationOnce(async () =>
+      Response.json({ error: { code, message: 'mock-openai-only' } }, { status }),
+    );
+    await assert.rejects(generate(input), (e) => {
+      assert.match(e.message, expected);
+      assert.doesNotMatch(e.message, /mock-openai-only|Gateway/);
+      return true;
+    });
+    assert.equal(send.mock.callCount(), before + 1);
+  }
+  for (const {
+    arguments: [url, opts],
+  } of send.mock.calls) {
+    assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(opts.headers.Authorization, 'Bearer mock-openai-only');
+    assert.equal(opts.redirect, 'error');
+    assert.doesNotMatch(opts.body, /mock-openai-only/);
+    const body = JSON.parse(opts.body);
+    assert.equal(body.model, 'gpt-4.1-mini');
+    assert.equal(body.store, false);
+    assert.equal(body.response_format.json_schema.strict, true);
   }
 });

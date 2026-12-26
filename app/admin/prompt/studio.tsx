@@ -90,10 +90,10 @@ function Editor({ reset }: { reset: () => void }) {
   const [prompt, setPrompt] = useState('');
   const [warning, warn] = useState('');
   const [error, setError] = useState('');
-  const [verification, setVerification] = useState(false);
+  const [setup, setSetup] = useState<string>();
   function fail(message: string, code?: string) {
     setError(message);
-    setVerification(code === 'gateway_verification');
+    setSetup(code);
   }
   const [busy, wait] = useState('');
   const [step, setStep] = useState(0);
@@ -506,11 +506,23 @@ function Editor({ reset }: { reset: () => void }) {
           {error && (
             <p className="ps-alert" role="alert">
               {error}
-              {verification && (
+              {setup === 'openai_setup' && (
                 <>
                   {' '}
                   <a
-                    href="https://vercel.com/biscotto-malaysia/ai-gateway"
+                    href="https://vercel.com/biscotto-malaysia/radas-admin/settings/environment-variables?create=1&key=OPENAI_API_KEY&envs=preview&type=secret"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Tetapkan Secret di Vercel ↗
+                  </a>
+                </>
+              )}
+              {setup === 'gateway_verification' && (
+                <>
+                  {' '}
+                  <a
+                    href="https://vercel.com/biscotto-malaysia/~/ai-gateway"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
