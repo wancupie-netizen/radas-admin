@@ -4,7 +4,7 @@ import './admin-header.css';
 export default function AdminHeader({
   active,
 }: {
-  active: 'products' | 'traffic' | 'profit';
+  active: 'products' | 'traffic' | 'profit' | 'prompt';
 }) {
   return (
     <header className="radas-admin-header">
@@ -27,6 +27,9 @@ export default function AdminHeader({
         </a>
         <a href="/admin/untung" aria-current={active === 'profit' ? 'page' : undefined}>
           Untung Shopee
+        </a>
+        <a href="/admin/prompt" aria-current={active === 'prompt' ? 'page' : undefined}>
+          AI Prompt Studio
         </a>
       </nav>
 

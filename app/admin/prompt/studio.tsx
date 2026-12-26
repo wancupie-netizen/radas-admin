@@ -1,0 +1,532 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Clipboard,
+  Clapperboard,
+  ImagePlus,
+  Link2,
+  LoaderCircle,
+  PackageOpen,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  defaults,
+  options,
+  settingsSchema,
+  timeRange,
+  type Product,
+  type Script,
+  type Settings,
+  type StudioRequest,
+} from '../../../lib/prompt-studio';
+import { prepareImage } from './image';
+
+const labels = {
+  concept: 'Konsep',
+  model: 'Model sasaran',
+  character: 'Watak',
+  audio: 'Audio',
+  language: 'Bahasa',
+  camera: 'Kamera',
+  style: 'Gaya visual',
+  ratio: 'Nisbah',
+  duration: 'Durasi',
+};
+const fields = {
+  name: 'Nama produk',
+  price: 'Harga',
+  appearance: 'Rupa dan pembungkusan',
+  facts: 'Ciri dan kelebihan',
+  audience: 'Sasaran penonton',
+  problem: 'Masalah pelanggan',
+  angle: 'Sudut jualan',
+  demo: 'Cara demonstrasi',
+};
+const steps = ['Sumber', 'Semakan', 'Skrip', 'Prompt'];
+const keys = <T extends object>(obj: T) => Object.keys(obj) as Array<keyof T>;
+const replaceLine = (lines: string[], i: number, value: string) =>
+  lines.map((x, j) => (i === j ? value : x));
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [message, setMessage] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage('Disalin');
+    } catch {
+      setMessage('Pilih teks dan salin secara manual');
+    }
+    setTimeout(() => setMessage(''), 2500);
+  }
+  return (
+    <button type="button" disabled={!text.trim()} onClick={copy} aria-live="polite">
+      {message === 'Disalin' ? <Check /> : <Clipboard />}
+      {message || label}
+    </button>
+  );
+}
+
+export default function Studio() {
+  const [version, reset] = useState(0);
+  return <Editor key={version} reset={() => reset((v) => v + 1)} />;
+}
+
+function Editor({ reset }: { reset: () => void }) {
+  const [url, setUrl] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [notes, setNotes] = useState('');
+  const [settings, setSettings] = useState<Settings>(defaults);
+  const [product, setProduct] = useState<Product>();
+  const [script, setScript] = useState<Script>();
+  const [selected, select] = useState(0);
+  const [prompt, setPrompt] = useState('');
+  const [warning, warn] = useState('');
+  const [error, fail] = useState('');
+  const [busy, wait] = useState('');
+  const [step, setStep] = useState(0);
+  const silent = settings.audio === 'Senyap';
+  const hook = script?.hooks[selected] || '';
+  const spoken = script ? [hook, script.body].join('\n') : '';
+  const words = spoken.trim().split(/\s+/).length;
+  const source = url.trim() || notes.trim() || images.length;
+  const actions = ['Analisis produk', 'Jana skrip', 'Bina prompt', 'Jana semula prompt'];
+
+  function go(n: number) {
+    setStep(n);
+    fail('');
+    window.scrollTo({ top: 0 });
+  }
+
+  async function upload(files: File[]) {
+    if (!files.length) return;
+    if (images.length + files.length > 2)
+      return fail('Maksimum dua gambar. Buang satu untuk menggantikannya.');
+    wait('Memproses gambar');
+    fail('');
+    try {
+      const next = await Promise.all(files.map(prepareImage));
+      setImages([...images, ...next]);
+    } catch (e) {
+      fail(
+        e instanceof Error && !(e instanceof DOMException) ? e.message : 'Gambar tidak dapat dibaca.',
+      );
+    } finally {
+      wait('');
+    }
+  }
+
+  async function run(input: StudioRequest) {
+    fail('');
+    wait(
+      input.task === 'hooks'
+        ? 'Menjana hook'
+        : ['Menganalisis produk', 'Menulis skrip', 'Membina prompt', 'Membina prompt'][step],
+    );
+    try {
+      const res = await fetch('/admin/api/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(65000),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        product: Product;
+        warning: string;
+        hooks: string[];
+        body: string;
+        shots: string[];
+        prompt: string;
+      };
+      if (!res.ok || data.error) return fail(data.error || 'Permintaan gagal. Cuba lagi.');
+      switch (input.task) {
+        case 'analyze':
+          setProduct(data.product);
+          warn(data.warning);
+          go(1);
+          break;
+        case 'script':
+          setScript({ hooks: data.hooks, body: data.body, shots: data.shots });
+          select(0);
+          go(2);
+          break;
+        case 'hooks':
+          if (script) setScript({ ...script, hooks: data.hooks });
+          select(0);
+          break;
+        case 'prompt':
+          setPrompt(data.prompt);
+          go(3);
+          break;
+      }
+    } catch {
+      fail('Sambungan terganggu. Cuba lagi atau semak sesi log masuk.');
+    } finally {
+      wait('');
+    }
+  }
+
+  function advance() {
+    if (step === 0) {
+      if (!source) return fail('Masukkan link, gambar atau butiran produk.');
+      if (url.trim() && !/^https:\/\/\S+$/i.test(url.trim()))
+        return fail('Gunakan link penuh bermula dengan https://');
+      return run({ task: 'analyze', url, notes, images });
+    }
+    if (!product) return;
+    if (!product.name.trim() || !(product.facts.trim() || product.appearance.trim()))
+      return fail('Isi nama produk dan sekurang-kurangnya satu ciri atau rupa produk.');
+    if (!settingsSchema.safeParse(settings).success)
+      return fail('Terangkan pilihan Custom dalam arahan tambahan.');
+    if (step === 1) return run({ task: 'script', product, settings });
+    if (!script || !hook.trim() || !script.body.trim() || script.shots.some((x) => !x.trim()))
+      return fail('Lengkapkan hook, skrip dan setiap babak dahulu.');
+    return run({ task: 'prompt', product, settings, hook, body: script.body, shots: script.shots });
+  }
+
+  const settingsPanel = (
+    <section>
+      <h2>
+        <SlidersHorizontal />
+        Tetapan video
+      </h2>
+      <div className="ps-fields">
+        {keys(labels).map((k) =>
+          k === 'duration' ? (
+            <div className="ps-wide" key={k}>
+              <span>Durasi</span>
+              <div className="ps-choices">
+                {['10', '15', '30', '60'].map((v) => (
+                  <button
+                    type="button"
+                    key={v}
+                    aria-pressed={settings.duration === v}
+                    onClick={() => setSettings({ ...settings, duration: v as Settings['duration'] })}
+                  >
+                    {v}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <label key={k}>
+              {labels[k]}
+              <select
+                value={settings[k]}
+                onChange={(e) => setSettings({ ...settings, [k]: e.target.value })}
+              >
+                {options[k].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </label>
+          ),
+        )}
+        <label className="ps-wide">
+          Arahan tambahan
+          <textarea
+            rows={2}
+            placeholder="Contoh: Dalam dapur putih, cahaya pagi. Fokus pada tangan dan produk."
+            value={settings.notes}
+            maxLength={1000}
+            onChange={(e) => setSettings({ ...settings, notes: e.target.value })}
+          />
+        </label>
+      </div>
+    </section>
+  );
+
+  function productField(k: keyof Product) {
+    if (!product) return null;
+    const props = {
+      value: product[k],
+      maxLength: 800,
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+        setProduct({ ...product, [k]: e.target.value }),
+    };
+    return (
+      <label key={k}>
+        {fields[k]}
+        {k === 'name' || k === 'price' ? <input {...props} /> : <textarea rows={2} {...props} />}
+      </label>
+    );
+  }
+
+  return (
+    <main className="ps">
+      <div className="ps-wrap">
+        <div className="ps-head">
+          <div>
+            <h1>AI Prompt Studio</h1>
+            <p>Sediakan skrip dan prompt video untuk disalin ke NexaBot.</p>
+          </div>
+          {Boolean(source || step) && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => {
+                if (window.confirm('Kosongkan semua input dan hasil sesi ini?')) reset();
+              }}
+            >
+              <RotateCcw />
+              Mula semula
+            </button>
+          )}
+        </div>
+        <ol>
+          {steps.map((s, i) => (
+            <li
+              key={s}
+              aria-current={i === step ? 'step' : undefined}
+              className={i < step ? 'done' : ''}
+            >
+              <b>{i < step ? <Check /> : i + 1}</b>
+              {s}
+            </li>
+          ))}
+        </ol>
+        <fieldset disabled={!!busy} aria-busy={!!busy}>
+          <div className="ps-grid">
+            {step === 0 && (
+              <section>
+                <h2>
+                  <PackageOpen />
+                  Sumber produk
+                </h2>
+                <label>
+                  Link affiliate atau laman produk
+                  <div className="ps-url">
+                    <Link2 />
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://s.shopee.com.my/…"
+                      maxLength={3000}
+                    />
+                  </div>
+                </label>
+                <p>
+                  Jika kedai menyembunyikan harga atau ciri produk, tambah tangkap layar atau nota di
+                  bawah.
+                </p>
+                <div className="ps-images">
+                  {images.map((src, i) => (
+                    <div className="ps-image" key={i}>
+                      <div
+                        role="img"
+                        aria-label={'Gambar ' + (i + 1)}
+                        style={{ backgroundImage: 'url(' + src + ')' }}
+                      />
+                      <button
+                        type="button"
+                        aria-label={'Buang gambar ' + (i + 1)}
+                        onClick={() => setImages(images.filter((_, j) => j !== i))}
+                      >
+                        <X />
+                      </button>
+                    </div>
+                  ))}
+                  {images.length < 2 && (
+                    <label className="ps-upload">
+                      <ImagePlus />
+                      <strong>
+                        {images.length ? 'Tambah gambar' : 'Gambar produk atau tangkap layar'}
+                      </strong>
+                      <small>JPG, PNG, WebP · Maks. 2 × 12 MB</small>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        onChange={(e) => {
+                          upload(Array.from(e.target.files || []));
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                <label>
+                  Butiran produk
+                  <textarea
+                    rows={5}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={4000}
+                    placeholder="Contoh: Kipas meja RM45, boleh dilipat rata, tiga kelajuan dan cas USB-C."
+                  />
+                </label>
+                <p>
+                  Mana-mana satu sumber memadai. Kandungan dihantar kepada AI untuk dianalisis. Elakkan
+                  data peribadi.
+                </p>
+              </section>
+            )}
+            {step === 1 && product && (
+              <section>
+                <h2>
+                  <PackageOpen />
+                  Semak fakta produk
+                </h2>
+                {warning && <p className="ps-alert">{warning}</p>}
+                <p>Betulkan harga, varian dan ciri sebelum menjana skrip.</p>
+                <div className="ps-fields">{keys(fields).slice(0, 2).map(productField)}</div>
+                {productField('appearance')}
+                {productField('facts')}
+                <h3>Cadangan AI</h3>
+                <div className="ps-fields">{keys(fields).slice(4).map(productField)}</div>
+              </section>
+            )}
+            {step < 2 && settingsPanel}
+            {step === 2 && product && script && (
+              <>
+                <section>
+                  <h2>
+                    <Sparkles />
+                    {silent ? 'Pembukaan visual' : 'Pilih hook'}
+                  </h2>
+                  {script.hooks.map((v, i) => (
+                    <label className="ps-hook" key={i}>
+                      <input
+                        type="radio"
+                        name="hook"
+                        aria-label={'Pilih hook ' + (i + 1)}
+                        checked={i === selected}
+                        onChange={() => select(i)}
+                      />
+                      <textarea
+                        rows={2}
+                        aria-label={'Hook ' + (i + 1)}
+                        maxLength={800}
+                        value={v}
+                        onFocus={() => select(i)}
+                        onChange={(e) =>
+                          setScript({ ...script, hooks: replaceLine(script.hooks, i, e.target.value) })
+                        }
+                      />
+                    </label>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => run({ task: 'hooks', product, settings, body: script.body })}
+                  >
+                    <RefreshCw />
+                    Jana semula hook
+                  </button>
+                  <label>
+                    {silent ? 'Aksi seterusnya' : 'Sambungan skrip'}
+                    <textarea
+                      rows={6}
+                      value={script.body}
+                      maxLength={2000}
+                      onChange={(e) => setScript({ ...script, body: e.target.value })}
+                    />
+                  </label>
+                  {!silent && (
+                    <p className={words > Number(settings.duration) * 2.4 ? 'ps-alert' : ''}>
+                      {words} perkataan termasuk hook · {settings.duration}s
+                      {words > Number(settings.duration) * 2.4 &&
+                        ' · Cuba pendekkan skrip untuk sebutan natural.'}
+                    </p>
+                  )}
+                  <CopyButton text={spoken} label="Salin skrip" />
+                </section>
+                <section>
+                  <h2>
+                    <Clapperboard />
+                    Storyboard
+                  </h2>
+                  <p>
+                    {product.name} · {settings.model} · {settings.ratio} · {settings.audio}
+                  </p>
+                  {script.shots.map((v, i) => (
+                    <label key={i}>
+                      {timeRange(settings.duration, i, script.shots.length)}
+                      <textarea
+                        rows={3}
+                        value={v}
+                        maxLength={800}
+                        onChange={(e) =>
+                          setScript({ ...script, shots: replaceLine(script.shots, i, e.target.value) })
+                        }
+                      />
+                    </label>
+                  ))}
+                  <button type="button" onClick={() => run({ task: 'script', product, settings })}>
+                    <RefreshCw />
+                    Jana semula skrip dan babak
+                  </button>
+                </section>
+              </>
+            )}
+            {step === 3 && (
+              <section className="ps-wide">
+                <div className="ps-head">
+                  <h2>
+                    <Clapperboard />
+                    Prompt untuk {settings.model}
+                  </h2>
+                  <CopyButton text={prompt} label="Salin prompt" />
+                </div>
+                <p>
+                  {product?.name} · {settings.duration}s · {settings.ratio} · {settings.audio}
+                </p>
+                <textarea
+                  aria-label="Prompt video"
+                  className="ps-output"
+                  rows={20}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                />
+                <p>
+                  Salin prompt ke NexaBot dan lampirkan gambar rujukan produk di sana. Jana semula prompt
+                  akan menggantikan suntingan prompt sahaja.
+                </p>
+                <div className="ps-row">
+                  <CopyButton text={spoken} label="Salin skrip" />
+                  <CopyButton text={prompt} label="Salin prompt" />
+                </div>
+              </section>
+            )}
+          </div>
+          {error && (
+            <p className="ps-alert" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="ps-bottom">
+            {step > 0 && (
+              <button type="button" onClick={() => go(step - 1)}>
+                <ArrowLeft />
+                Kembali
+              </button>
+            )}
+            <small>Hasil tidak disimpan secara automatik.</small>
+            <button type="button" className="ps-primary" onClick={advance} aria-live="polite">
+              {busy ? (
+                <>
+                  <LoaderCircle className="ps-spin" />
+                  {busy}…
+                </>
+              ) : (
+                <>
+                  {step === 3 ? <RefreshCw /> : <Sparkles />}
+                  {actions[step]}
+                  {step < 3 && <ArrowRight />}
+                </>
+              )}
+            </button>
+          </div>
+        </fieldset>
+      </div>
+    </main>
+  );
+}
