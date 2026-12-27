@@ -4,7 +4,7 @@ import './admin-header.css';
 export default function AdminHeader({
   active,
 }: {
-  active: 'products' | 'traffic' | 'profit' | 'prompt';
+  active: 'products' | 'traffic' | 'profit' | 'prompt' | 'ads';
 }) {
   return (
     <header className="radas-admin-header">
@@ -30,6 +30,9 @@ export default function AdminHeader({
         </a>
         <a href="/admin/prompt" aria-current={active === 'prompt' ? 'page' : undefined}>
           AI Prompt Studio
+        </a>
+        <a href="/admin/ads" aria-current={active === 'ads' ? 'page' : undefined}>
+          AI Ads Studio
         </a>
       </nav>
 
