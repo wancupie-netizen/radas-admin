@@ -4,11 +4,13 @@ import { CopyButton } from './copy-button';
 
 type Props = {
   data: SummaryInput;
-  edit: (step: number, target?: string) => void;
-  restart: () => void;
+  children: React.ReactNode;
+  saving?: boolean;
+  edit?: (step: number, target?: string) => void;
+  restart?: () => void;
 };
 
-export function Summary({ data, edit, restart }: Props) {
+export function Summary({ data, edit, restart, children, saving }: Props) {
   const { sections, all } = buildSummary(data);
   return (
     <div className="ps-summary">
@@ -18,7 +20,7 @@ export function Summary({ data, edit, restart }: Props) {
             <ClipboardList />
             Rumusan
           </h2>
-          <p>Semak hasil terkini sebelum disalin. Draf hanya ada dalam sesi ini.</p>
+          {children}
         </div>
         <CopyButton text={all} label="Salin semua" primary />
       </div>
@@ -27,26 +29,35 @@ export function Summary({ data, edit, restart }: Props) {
           <div className="ps-head">
             <h2>{title}</h2>
             <div className="ps-row">
-              <button type="button" aria-label={'Edit ' + title} onClick={() => edit(step, target)}>
-                <Pencil />
-                Edit
-              </button>
+              {edit && (
+                <button
+                  disabled={saving}
+                  type="button"
+                  aria-label={'Edit ' + title}
+                  onClick={() => edit(step, target)}
+                >
+                  <Pencil />
+                  Edit
+                </button>
+              )}
               <CopyButton text={copy ?? text} label={copy ? 'Salin skrip penuh' : 'Salin'} />
             </div>
           </div>
           <div className="ps-summary-text">{text}</div>
         </section>
       ))}
-      <div className="ps-head">
-        <button type="button" onClick={() => edit(4)}>
-          <ArrowLeft />
-          Kembali ke posting
-        </button>
-        <button type="button" onClick={restart}>
-          <Plus />
-          Produk baharu
-        </button>
-      </div>
+      {edit && restart && (
+        <div className="ps-head">
+          <button disabled={saving} type="button" onClick={() => edit(4)}>
+            <ArrowLeft />
+            Kembali ke posting
+          </button>
+          <button type="button" disabled={saving} onClick={restart}>
+            <Plus />
+            Produk baharu
+          </button>
+        </div>
+      )}
     </div>
   );
 }

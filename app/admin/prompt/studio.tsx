@@ -26,7 +26,10 @@ import {
   type Settings,
   type StudioRequest,
 } from '../../../lib/prompt-studio';
-import type { Drafts } from '../../../lib/posting';
+import type { Drafts, Options } from '../../../lib/posting';
+import { toSummary, type Snapshot } from '../../../lib/product-log';
+import { LogLibrary } from './log-library';
+import { useLogSave } from './log-client';
 import { fields, labels } from '../../../lib/prompt-summary';
 import { Summary } from './summary';
 import { CopyButton } from './copy-button';
@@ -40,19 +43,24 @@ const replaceLine = (lines: string[], i: number, value: string) =>
   lines.map((x, j) => (i === j ? value : x));
 
 export default function Studio() {
-  const [version, reset] = useState(0);
-  return <Editor key={version} reset={() => reset((v) => v + 1)} />;
+  const [session, start] = useState<{ version: number; initial?: Snapshot }>({ version: 0 });
+  function reset(initial?: Snapshot) {
+    start((prev) => ({ version: prev.version + 1, initial }));
+    window.scrollTo({ top: 0 });
+  }
+  return <Editor key={session.version} initial={session.initial} reset={reset} />;
 }
 
-function Editor({ reset }: { reset: () => void }) {
-  const [url, setUrl] = useState('');
+function Editor({ reset, initial }: { reset: (data?: Snapshot) => void; initial?: Snapshot }) {
+  const log = useLogSave(initial);
+  const [url, setUrl] = useState(initial?.source ?? '');
   const [images, setImages] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
-  const [settings, setSettings] = useState<Settings>(defaults);
-  const [product, setProduct] = useState<Product>();
-  const [script, setScript] = useState<Script>();
-  const [selected, select] = useState(0);
-  const [prompt, setPrompt] = useState('');
+  const [settings, setSettings] = useState<Settings>(initial?.settings ?? defaults);
+  const [product, setProduct] = useState<Product | undefined>(initial?.product);
+  const [script, setScript] = useState<Script | undefined>(initial?.script);
+  const [selected, select] = useState(initial?.selected ?? 0);
+  const [prompt, setPrompt] = useState(initial?.prompt ?? '');
   const [warning, warn] = useState('');
   const [error, setError] = useState('');
   const [setup, setSetup] = useState<string>();
@@ -61,11 +69,11 @@ function Editor({ reset }: { reset: () => void }) {
     setSetup(code);
   }
   const [busy, wait] = useState('');
-  const [step, setStep] = useState(0);
-  const [postFrom, setPostFrom] = useState<1 | 3>();
-  const [drafts, setDrafts] = useState<Drafts>({});
-  const [affiliate, setAffiliate] = useState('');
-  const [reviewing, setReviewing] = useState(false);
+  const [step, setStep] = useState(initial ? 5 : 0);
+  const [postFrom, setPostFrom] = useState<1 | 3 | undefined>(initial?.postFrom);
+  const [drafts, setDrafts] = useState<Drafts>(initial?.drafts ?? {});
+  const [posting, setPosting] = useState<Options | undefined>(initial?.posting);
+  const [reviewing, setReviewing] = useState(!!initial);
   const done = (i: number) => {
     if (i >= step) return false;
     if (i === 2) return !!script;
@@ -87,8 +95,28 @@ function Editor({ reset }: { reset: () => void }) {
     }
   }
 
-  function go(n: number, target?: string) {
-    if (n === 5) setReviewing(true);
+  function snapshot(options = posting): Snapshot | undefined {
+    if (!product || !postFrom || !options) return;
+    return {
+      product,
+      source: url.trim(),
+      settings,
+      script,
+      selected,
+      prompt,
+      drafts,
+      posting: { ...options, verified: false },
+      postFrom,
+    };
+  }
+  const summary = step === 5 ? snapshot() : undefined;
+  function go(n: number, target?: string, nextOptions?: Options) {
+    if (n === 5) {
+      const result = snapshot(nextOptions);
+      if (!result) return;
+      setReviewing(true);
+      void log.save(result);
+    }
     setStep(n);
     if (target)
       requestAnimationFrame(() => {
@@ -149,7 +177,8 @@ function Editor({ reset }: { reset: () => void }) {
           setPostFrom(undefined);
           setReviewing(false);
           setDrafts({});
-          setAffiliate('');
+          setPosting(undefined);
+          log.clear();
           setScript(undefined);
           setPrompt('');
           select(0);
@@ -282,7 +311,21 @@ function Editor({ reset }: { reset: () => void }) {
             <p>Sediakan skrip, prompt NexaBot dan ayat posting.</p>
           </div>
           <div className="ps-row">
-            {step === 0 && <LibraryButton disabled={!!busy} />}
+            {step === 0 && (
+              <>
+                <LibraryButton disabled={!!busy} />
+                <LogLibrary
+                  disabled={!!busy}
+                  reuse={(data) => {
+                    if (
+                      !source ||
+                      window.confirm('Ganti input semasa dengan salinan daripada log?')
+                    )
+                      reset(data);
+                  }}
+                />
+              </>
+            )}
             {reviewing && step > 0 && step < 4 && (
               <button type="button" className="ps-primary" disabled={!!busy} onClick={() => go(5)}>
                 Kembali ke rumusan <ArrowRight />
@@ -554,7 +597,9 @@ function Editor({ reset }: { reset: () => void }) {
                 Kembali
               </button>
             )}
-            <small>Hasil tidak disimpan secara automatik.</small>
+            <small>
+              Buka Rumusan untuk simpan teks dan pautan ke Log Produk. Gambar tidak disimpan.
+            </small>
             {step === 1 && (
               <button type="button" onClick={() => openPosts(1)}>
                 Terus ke posting
@@ -586,18 +631,30 @@ function Editor({ reset }: { reset: () => void }) {
             )}
           </div>
         </fieldset>
-        {step === 5 && product && (
+        {summary && (
           <Summary
-            data={{
-              product,
-              source: url.trim(),
-              affiliate,
-              drafts,
-              video: script ? { settings, script, selected, prompt } : undefined,
-            }}
+            data={toSummary(summary)}
             edit={go}
             restart={restart}
-          />
+            saving={log.status === 'saving'}
+          >
+            {log.status === 'failed' || log.status === 'conflict' ? (
+              <div className="ps-alert" role="alert">
+                Belum disimpan. {log.message}
+                <button onClick={() => void log.save(summary, log.status === 'conflict')}>
+                  {log.status === 'conflict' ? 'Simpan sebagai log baharu' : 'Cuba simpan semula'}
+                </button>
+              </div>
+            ) : (
+              <p role="status" className="ps-log-status">
+                {log.status === 'copy'
+                  ? 'Salinan daripada log. Sunting dan kembali ke Rumusan untuk simpan rekod baharu.'
+                  : log.status === 'saving'
+                    ? 'Menyimpan ke Log Produk…'
+                    : 'Disimpan dalam Log Produk'}
+              </p>
+            )}
+          </Summary>
         )}
         {product && postFrom && (
           <div hidden={step !== 4}>
@@ -608,9 +665,10 @@ function Editor({ reset }: { reset: () => void }) {
               script={postFrom === 3 ? spoken : ''}
               drafts={drafts}
               setDrafts={setDrafts}
-              leave={(summary, link) => {
-                setAffiliate(link);
-                go(summary ? 5 : postFrom);
+              initial={posting}
+              leave={(review, options) => {
+                setPosting(options);
+                go(review ? 5 : postFrom, undefined, options);
               }}
               busy={busy}
               wait={wait}

@@ -42,7 +42,8 @@ type Props = {
   wait: (s: string) => void;
   drafts: Drafts;
   setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
-  leave: (summary: boolean, link: string) => void;
+  initial?: Options;
+  leave: (summary: boolean, options: Options) => void;
 };
 
 export function PostPanel({
@@ -55,16 +56,20 @@ export function PostPanel({
   drafts,
   setDrafts,
   leave,
+  initial,
 }: Props) {
   const [book, setBook] = useState<Library>();
   const [error, fail] = useState('');
-  const [o, set] = useState<Options>(() => ({
-    ...initialOptions,
-    language,
-    niche: guessNiche(product),
-  }));
-  const [link, include] = useState(false);
-  const [affiliate, setAffiliate] = useState(url);
+  const [o, set] = useState<Options>(
+    () =>
+      initial ?? {
+        ...initialOptions,
+        language,
+        niche: guessNiche(product),
+      },
+  );
+  const [link, include] = useState(!!initial?.link);
+  const [affiliate, setAffiliate] = useState(initial?.link || url);
   const [dirty, setDirty] = useState<Platform[]>([]);
   const [verifiedFor, verify] = useState('');
   const [reload, refresh] = useState(0);
@@ -283,7 +288,7 @@ export function PostPanel({
                 </>
               )}
             </button>
-            <button onClick={() => leave(false, options.link)}>
+            <button onClick={() => leave(false, options)}>
               <ArrowLeft />
               Kembali
             </button>
@@ -307,10 +312,7 @@ export function PostPanel({
             <MessagesSquare />
             Draf posting
           </h2>
-          <p>
-            Semak dan salin sendiri. Draf hanya ada dalam sesi ini. Koleksi hook dan kiraan penggunaan
-            disimpan.
-          </p>
+          <p>Buka Rumusan untuk menyimpan draf ke Log Produk. Semak dan salin sendiri.</p>
           {platforms.map((platform, i) => {
             const draft = drafts[platform];
             return (
@@ -359,7 +361,7 @@ export function PostPanel({
             );
           })}
           <div className="ps-bottom">
-            <button type="button" className="ps-primary" onClick={() => leave(true, options.link)}>
+            <button type="button" className="ps-primary" onClick={() => leave(true, options)}>
               Lihat rumusan <ArrowRight />
             </button>
           </div>

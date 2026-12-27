@@ -1,3 +1,5 @@
+import { filterRows, mutationSchema, snapshotSchema, toSummary } from '../lib/product-log.ts';
+import { LogConflict, mutateLog, readEntry, readIndex } from '../app/api/prompt/logs/archive.ts';
 import { buildSummary } from '../lib/prompt-summary.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -358,7 +360,9 @@ test('summary reflects the selected hook, edited script, timed shots and current
   assert.doesNotMatch(all, /Lama|Lain/);
   assert.match(all, /0–5s · Buka\n\n5–10s · Simpan/);
   assert.ok(all.includes(video.prompt));
-  assert.ok(all.includes('Cahaya pagi') && all.includes(data.source) && all.includes(data.affiliate));
+  assert.ok(
+    all.includes('Cahaya pagi') && all.includes(data.source) && all.includes(data.affiliate),
+  );
   video.settings.audio = 'Senyap';
   data.drafts.Threads.text = 'Suntingan terkini';
   const revised = buildSummary(data).all;
@@ -375,7 +379,132 @@ test('direct posting excludes video, blank values and duplicate product links', 
     affiliate: link,
     drafts: { Facebook: { text: 'Teks pilihan' }, Instagram: { text: '   ' } },
   });
-  assert.deepEqual(sections.map((s) => s.title), ['Maklumat produk', 'Facebook']);
+  assert.deepEqual(
+    sections.map((s) => s.title),
+    ['Maklumat produk', 'Facebook'],
+  );
   assert.equal(all.split(link).length, 2);
   assert.doesNotMatch(all, /Harga|Storyboard|undefined/);
+});
+
+function mockLogs() {
+  const files = new Map();
+  let count = 0;
+  const storage = {
+    async get(key) {
+      return files.get(key);
+    },
+    async put(key, content, { onlyIf }) {
+      const before = files.get(key);
+      if (before ? before.etag !== onlyIf.etagMatches : onlyIf.etagDoesNotMatch !== '*')
+        return null;
+      const file = { etag: String(++count), json: async () => JSON.parse(content) };
+      files.set(key, file);
+      return file;
+    },
+  };
+  return {
+    files,
+    storage,
+    change: (op) => mutateLog(storage, async (key) => files.delete(key), mutationSchema.parse(op)),
+    rows: async () => (await readIndex(storage)).rows,
+  };
+}
+
+const savedProduct = {
+  product,
+  source: 'https://example.org/item',
+  settings: defaults,
+  script: { hooks: ['Pertama', 'Kedua', 'Ketiga'], body: 'Baris 1\nBaris 2', shots: input.shots },
+  selected: 1,
+  prompt: 'Arahan video',
+  drafts: { Threads: { text: 'Draf saya', hookId: 'A07', template: 'Contoh' } },
+  posting: {
+    ...initialOptions,
+    verified: true,
+    niche: 'Gadget & elektronik',
+    link: 'https://example.org/ref',
+  },
+  postFrom: 3,
+};
+
+test('log preserves the complete summary without images or inherited claim confirmation', () => {
+  const entry = snapshotSchema.parse(savedProduct);
+  assert.equal(entry.posting.verified, false);
+  const summary = buildSummary(toSummary(entry));
+  for (const text of [
+    'Kedua',
+    'Baris 1\nBaris 2',
+    'Arahan video',
+    'Draf saya',
+    'https://example.org/ref',
+  ])
+    assert.ok(summary.all.includes(text));
+  assert.equal(snapshotSchema.safeParse({ ...entry, images: ['data:image/'] }).success, false);
+  assert.equal(snapshotSchema.safeParse({ ...entry, selected: 9 }).success, false);
+  const direct = snapshotSchema.parse({ ...entry, postFrom: 1, script: undefined, prompt: '' });
+  assert.deepEqual(
+    buildSummary(toSummary(direct)).sections.map((s) => s.title),
+    ['Maklumat produk', 'Threads'],
+  );
+});
+
+test('one log per session, idempotent retries, versioned edits and independent copies', async () => {
+  const db = mockLogs();
+  const create = { action: 'save', id: crypto.randomUUID(), version: null, data: savedProduct };
+  const { row } = await db.change(create);
+  assert.deepEqual((await db.change(create)).row, row);
+  const update = {
+    ...create,
+    version: row.version,
+    data: { ...savedProduct, prompt: 'Suntingan' },
+  };
+  const latest = (await db.change(update)).row;
+  assert.equal(latest.created, row.created);
+  assert.notEqual(latest.version, row.version);
+  assert.equal((await db.rows()).length, 1);
+  assert.equal(db.files.size, 2);
+  assert.equal((await readEntry(db.storage, latest)).data.prompt, 'Suntingan');
+  await assert.rejects(db.change({ ...update, data: savedProduct }), LogConflict);
+  await assert.rejects(
+    db.change({ action: 'delete', id: row.id, version: row.version }),
+    LogConflict,
+  );
+  const copy = (await db.change({ ...create, id: crypto.randomUUID() })).row;
+  assert.equal((await db.rows()).length, 2);
+  await db.change({ action: 'delete', id: latest.id, version: latest.version });
+  assert.deepEqual(await db.rows(), [copy]);
+  assert.equal(db.files.size, 2);
+  assert.equal((await readEntry(db.storage, copy)).data.prompt, 'Arahan video');
+  await assert.rejects(db.change({ ...update, version: latest.version }), LogConflict);
+});
+
+test('conflicting writers cannot overwrite a different saved summary', async () => {
+  const db = mockLogs();
+  const op = { action: 'save', id: crypto.randomUUID(), version: null, data: savedProduct };
+  const { row } = await db.change(op);
+  const writes = await Promise.allSettled(
+    ['Satu', 'Dua'].map((prompt) =>
+      db.change({ ...op, version: row.version, data: { ...savedProduct, prompt } }),
+    ),
+  );
+  assert.equal(writes.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal((await db.rows()).length, 1);
+  assert.equal(db.files.size, 2);
+  const current = await readEntry(db.storage, (await db.rows())[0]);
+  assert.ok(['Satu', 'Dua'].includes(current.data.prompt));
+});
+
+test('log search combines case-insensitive names, exact categories, date order and paging', () => {
+  const rows = Array.from({ length: 23 }, (_, i) => ({
+    name: i === 0 ? 'Rak' : 'Kipas',
+    niche: i === 1 ? 'Umum' : 'Gadget & elektronik',
+    created: i,
+  }));
+  const query = { q: ' KiPas ', sort: 'old', category: 'Gadget & elektronik', page: 1 };
+  const first = filterRows(rows, query);
+  assert.deepEqual([first.total, first.matched, first.pages, first.rows.length], [23, 21, 2, 20]);
+  assert.equal(first.rows[0].created, 2);
+  assert.equal(filterRows(rows, { ...query, sort: 'new' }).rows[0].created, 22);
+  assert.equal(filterRows(rows, { ...query, page: 2 }).rows.length, 1);
 });
