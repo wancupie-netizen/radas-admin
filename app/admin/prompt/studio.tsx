@@ -26,33 +26,15 @@ import {
   type Settings,
   type StudioRequest,
 } from '../../../lib/prompt-studio';
+import type { Drafts } from '../../../lib/posting';
+import { fields, labels } from '../../../lib/prompt-summary';
+import { Summary } from './summary';
 import { CopyButton } from './copy-button';
 import { LibraryButton } from './hook-library';
 import { PostPanel } from './post-panel';
 import { prepareImage } from './image';
 
-const labels = {
-  concept: 'Konsep',
-  model: 'Model sasaran',
-  character: 'Watak',
-  audio: 'Audio',
-  language: 'Bahasa',
-  camera: 'Kamera',
-  style: 'Gaya visual',
-  ratio: 'Nisbah',
-  duration: 'Durasi',
-};
-const fields = {
-  name: 'Nama produk',
-  price: 'Harga',
-  appearance: 'Rupa dan pembungkusan',
-  facts: 'Ciri dan kelebihan',
-  audience: 'Sasaran penonton',
-  problem: 'Masalah pelanggan',
-  angle: 'Sudut jualan',
-  demo: 'Cara demonstrasi',
-};
-const steps = ['Sumber', 'Semakan', 'Skrip', 'Prompt', 'Posting'];
+const steps = ['Sumber', 'Semakan', 'Skrip', 'Prompt', 'Posting', 'Rumusan'];
 const keys = <T extends object>(obj: T) => Object.keys(obj) as Array<keyof T>;
 const replaceLine = (lines: string[], i: number, value: string) =>
   lines.map((x, j) => (i === j ? value : x));
@@ -81,7 +63,16 @@ function Editor({ reset }: { reset: () => void }) {
   const [busy, wait] = useState('');
   const [step, setStep] = useState(0);
   const [postFrom, setPostFrom] = useState<1 | 3>();
-  const done = (i: number) => i < step && !(step === 4 && postFrom === 1 && i > 1);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [affiliate, setAffiliate] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const done = (i: number) => {
+    if (i >= step) return false;
+    if (i === 2) return !!script;
+    if (i === 3) return !!prompt.trim();
+    if (i === 4) return Object.values(drafts).some((draft) => draft.text.trim());
+    return true;
+  };
   const silent = settings.audio === 'Senyap';
   const hook = script?.hooks[selected] || '';
   const spoken = script ? [hook, script.body].join('\n') : '';
@@ -89,8 +80,20 @@ function Editor({ reset }: { reset: () => void }) {
   const source = url.trim() || notes.trim() || images.length;
   const actions = ['Analisis produk', 'Jana skrip', 'Bina prompt', 'Jana semula prompt'];
 
-  function go(n: number) {
+  function restart() {
+    if (window.confirm('Kosongkan semua input dan hasil sesi ini?')) {
+      reset();
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  function go(n: number, target?: string) {
+    if (n === 5) setReviewing(true);
     setStep(n);
+    if (target)
+      requestAnimationFrame(() => {
+        document.getElementById(target)?.scrollIntoView({ block: 'start' });
+      });
     fail('');
     window.scrollTo({ top: 0 });
   }
@@ -144,6 +147,12 @@ function Editor({ reset }: { reset: () => void }) {
       switch (input.task) {
         case 'analyze':
           setPostFrom(undefined);
+          setReviewing(false);
+          setDrafts({});
+          setAffiliate('');
+          setScript(undefined);
+          setPrompt('');
+          select(0);
           setProduct(data.product);
           warn(data.warning);
           go(1);
@@ -195,7 +204,7 @@ function Editor({ reset }: { reset: () => void }) {
   }
 
   const settingsPanel = (
-    <section>
+    <section id="ps-settings">
       <h2>
         <SlidersHorizontal />
         Tetapan video
@@ -274,14 +283,13 @@ function Editor({ reset }: { reset: () => void }) {
           </div>
           <div className="ps-row">
             {step === 0 && <LibraryButton disabled={!!busy} />}
-            {Boolean(source || step) && (
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() => {
-                  if (window.confirm('Kosongkan semua input dan hasil sesi ini?')) reset();
-                }}
-              >
+            {reviewing && step > 0 && step < 4 && (
+              <button type="button" className="ps-primary" disabled={!!busy} onClick={() => go(5)}>
+                Kembali ke rumusan <ArrowRight />
+              </button>
+            )}
+            {step !== 5 && Boolean(source || step) && (
+              <button type="button" disabled={!!busy} onClick={restart}>
                 <RotateCcw />
                 Mula semula
               </button>
@@ -300,7 +308,7 @@ function Editor({ reset }: { reset: () => void }) {
             </li>
           ))}
         </ol>
-        <fieldset hidden={step === 4} disabled={!!busy} aria-busy={!!busy}>
+        <fieldset hidden={step >= 4} disabled={!!busy} aria-busy={!!busy}>
           <div className="ps-grid">
             {step === 0 && (
               <section>
@@ -378,7 +386,7 @@ function Editor({ reset }: { reset: () => void }) {
               </section>
             )}
             {step === 1 && product && (
-              <section>
+              <section id="ps-product">
                 <h2>
                   <PackageOpen />
                   Semak fakta produk
@@ -395,7 +403,7 @@ function Editor({ reset }: { reset: () => void }) {
             {step < 2 && settingsPanel}
             {step === 2 && product && script && (
               <>
-                <section>
+                <section id="ps-script">
                   <h2>
                     <Sparkles />
                     {silent ? 'Pembukaan visual' : 'Pilih hook'}
@@ -449,7 +457,7 @@ function Editor({ reset }: { reset: () => void }) {
                   )}
                   <CopyButton text={spoken} label="Salin skrip" />
                 </section>
-                <section>
+                <section id="ps-shots">
                   <h2>
                     <Clapperboard />
                     Storyboard
@@ -481,7 +489,7 @@ function Editor({ reset }: { reset: () => void }) {
               </>
             )}
             {step === 3 && (
-              <section className="ps-wide">
+              <section className="ps-wide" id="ps-prompt">
                 <div className="ps-head">
                   <h2>
                     <Clapperboard />
@@ -578,6 +586,19 @@ function Editor({ reset }: { reset: () => void }) {
             )}
           </div>
         </fieldset>
+        {step === 5 && product && (
+          <Summary
+            data={{
+              product,
+              source: url.trim(),
+              affiliate,
+              drafts,
+              video: script ? { settings, script, selected, prompt } : undefined,
+            }}
+            edit={go}
+            restart={restart}
+          />
+        )}
         {product && postFrom && (
           <div hidden={step !== 4}>
             <PostPanel
@@ -585,7 +606,12 @@ function Editor({ reset }: { reset: () => void }) {
               url={url.trim()}
               language={settings.language}
               script={postFrom === 3 ? spoken : ''}
-              back={() => go(postFrom)}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              leave={(summary, link) => {
+                setAffiliate(link);
+                go(summary ? 5 : postFrom);
+              }}
               busy={busy}
               wait={wait}
             />

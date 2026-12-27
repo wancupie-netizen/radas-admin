@@ -1,3 +1,4 @@
+import { buildSummary } from '../lib/prompt-summary.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkURL, publicAddress, extractProductText } from '../app/api/prompt/product-link.ts';
@@ -334,4 +335,47 @@ test('one call covers three platforms, preserves custom CTA and keeps links loca
     }),
   );
   await assert.rejects(makePosts({ ...request, platforms: ['Threads'] }, seedHooks), /ID hook/);
+});
+
+test('summary reflects the selected hook, edited script, timed shots and current posts', () => {
+  const video = {
+    settings: { ...defaults, duration: '10', notes: 'Cahaya pagi' },
+    script: { hooks: ['Lama', 'Baru', 'Lain'], body: 'Lipat dulu.', shots: ['Buka', 'Simpan'] },
+    selected: 1,
+    prompt: 'Prompt suntingan\nBabak kedua',
+  };
+  const data = {
+    video,
+    product,
+    source: 'https://example.org/item',
+    affiliate: 'https://example.org/link',
+    drafts: Object.fromEntries(platforms.map((p) => [p, { text: 'Draf ' + p }])),
+  };
+  const { sections, all } = buildSummary(data);
+  assert.equal(sections.length, 9);
+  assert.equal(sections.find((part) => part.copy)?.copy, 'Baru\nLipat dulu.');
+  assert.equal(all.split('Baru').length, 2);
+  assert.doesNotMatch(all, /Lama|Lain/);
+  assert.match(all, /0–5s · Buka\n\n5–10s · Simpan/);
+  assert.ok(all.includes(video.prompt));
+  assert.ok(all.includes('Cahaya pagi') && all.includes(data.source) && all.includes(data.affiliate));
+  video.settings.audio = 'Senyap';
+  data.drafts.Threads.text = 'Suntingan terkini';
+  const revised = buildSummary(data).all;
+  assert.match(revised, /Pembukaan visual/);
+  assert.match(revised, /Threads\nSuntingan terkini/);
+  assert.doesNotMatch(revised, /Hook video|Draf Threads/);
+});
+
+test('direct posting excludes video, blank values and duplicate product links', () => {
+  const link = 'https://example.org/item';
+  const { sections, all } = buildSummary({
+    product: { ...product, price: '' },
+    source: link,
+    affiliate: link,
+    drafts: { Facebook: { text: 'Teks pilihan' }, Instagram: { text: '   ' } },
+  });
+  assert.deepEqual(sections.map((s) => s.title), ['Maklumat produk', 'Facebook']);
+  assert.equal(all.split(link).length, 2);
+  assert.doesNotMatch(all, /Harga|Storyboard|undefined/);
 });

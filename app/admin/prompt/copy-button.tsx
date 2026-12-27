@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Check, Clipboard } from 'lucide-react';
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({
+  text,
+  label,
+  primary,
+}: {
+  text: string;
+  label: string;
+  primary?: boolean;
+}) {
   const [message, setMessage] = useState('');
   async function copy() {
     try {
@@ -13,7 +21,13 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
     setTimeout(() => setMessage(''), 2500);
   }
   return (
-    <button type="button" disabled={!text.trim()} onClick={copy} aria-live="polite">
+    <button
+      type="button"
+      className={primary ? 'ps-primary' : undefined}
+      disabled={!text.trim()}
+      onClick={copy}
+      aria-live="polite"
+    >
       {message === 'Disalin' ? <Check /> : <Clipboard />}
       {message || label}
     </button>

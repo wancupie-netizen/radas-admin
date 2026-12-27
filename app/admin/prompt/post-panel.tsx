@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, MessagesSquare, RefreshCw, Sparkles, LoaderCircle, PenLine } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  MessagesSquare,
+  RefreshCw,
+  Sparkles,
+  LoaderCircle,
+  PenLine,
+} from 'lucide-react';
 import {
   choices,
   fillHook,
@@ -32,10 +40,22 @@ type Props = {
   language: Options['language'];
   busy: string;
   wait: (s: string) => void;
-  back: () => void;
+  drafts: Drafts;
+  setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
+  leave: (summary: boolean, link: string) => void;
 };
 
-export function PostPanel({ product, script, url, language, busy, wait, back }: Props) {
+export function PostPanel({
+  product,
+  script,
+  url,
+  language,
+  busy,
+  wait,
+  drafts,
+  setDrafts,
+  leave,
+}: Props) {
   const [book, setBook] = useState<Library>();
   const [error, fail] = useState('');
   const [o, set] = useState<Options>(() => ({
@@ -45,7 +65,6 @@ export function PostPanel({ product, script, url, language, busy, wait, back }: 
   }));
   const [link, include] = useState(false);
   const [affiliate, setAffiliate] = useState(url);
-  const [drafts, setDrafts] = useState<Drafts>({});
   const [dirty, setDirty] = useState<Platform[]>([]);
   const [verifiedFor, verify] = useState('');
   const [reload, refresh] = useState(0);
@@ -264,7 +283,7 @@ export function PostPanel({ product, script, url, language, busy, wait, back }: 
                 </>
               )}
             </button>
-            <button onClick={back}>
+            <button onClick={() => leave(false, options.link)}>
               <ArrowLeft />
               Kembali
             </button>
@@ -339,6 +358,11 @@ export function PostPanel({ product, script, url, language, busy, wait, back }: 
               </div>
             );
           })}
+          <div className="ps-bottom">
+            <button type="button" className="ps-primary" onClick={() => leave(true, options.link)}>
+              Lihat rumusan <ArrowRight />
+            </button>
+          </div>
         </section>
       </div>
     </fieldset>
