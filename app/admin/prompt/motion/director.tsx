@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import {
   brief,
+  notesLimit,
   writing,
   normal,
   count,
@@ -262,11 +263,23 @@ export default function Director({
             Arahan gaya atau pindaan
             <textarea
               value={notes}
-              maxLength={700}
+              rows={7}
+              aria-invalid={notes.length > notesLimit}
+              aria-describedby="motion-notes-counter"
               onChange={(e) => direct(e.target.value)}
               placeholder="Contoh: Mulakan dengan dialog. Beri contoh yang boleh dicuba malam ini."
             />
           </label>
+          <small id="motion-notes-counter">
+            {notes.length} / {notesLimit} aksara
+          </small>
+          {notes.length > notesLimit && (
+            <p role="alert">
+              Arahan terlalu panjang. Pendekkan sebanyak{' '}
+              {notes.length - notesLimit} aksara untuk menjana. Teks asal
+              dikekalkan.
+            </p>
+          )}
           <p>
             Setiap penjanaan menggunakan satu permintaan API berbayar. Satu
             untuk skrip dan satu lagi selepas kelulusan untuk storyboard. Teks,
@@ -275,7 +288,7 @@ export default function Director({
           </p>
           <button
             className="rms-launch"
-            disabled={locked}
+            disabled={locked || notes.length > notesLimit}
             onClick={() => generate('script')}
           >
             {working && phase === 'script'
@@ -332,7 +345,7 @@ export default function Director({
           </p>
           <h2>2 · Storyboard</h2>
           <button
-            disabled={locked || !size}
+            disabled={locked || !size || notes.length > notesLimit}
             className="rms-launch"
             onClick={() => generate('board')}
           >

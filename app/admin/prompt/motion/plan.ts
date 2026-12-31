@@ -6,12 +6,13 @@ export const objectives = [
   'Kesedaran produk',
   'Jualan lembut',
 ] as const;
+export const notesLimit = 5000;
 export const brief = z.object({
   topic: z.string().trim().min(3).max(140),
   audience: z.string().trim().min(2).max(120),
   objective: z.enum(objectives),
   source: z.string().max(4500),
-  notes: z.string().max(700),
+  notes: z.string().max(notesLimit),
 });
 export const outline = z
   .object({
