@@ -28,7 +28,7 @@ async function request<T>(body?: unknown, query = ''): Promise<T> {
         }
       : {}),
   });
-  const data = await response.json();
+  const data = (await response.json()) as T & {error?: string};
   if (!response.ok) throw Error(data.error || 'Gagal menyimpan.');
   return data;
 }
