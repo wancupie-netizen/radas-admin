@@ -311,3 +311,26 @@
 .rms-ai textarea[readonly] {
   background: #f4f8f6;
 }
+.rms-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.rms-copy button {
+  flex: 1;
+  min-width: 145px;
+}
+.rms-audit {
+  background: #eef6f0;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.rms-ai [role='status'] {
+  color: #105943;
+  font-weight: 600;
+}
+.rms-ai textarea[readonly] {
+  color: #294d42;
+}

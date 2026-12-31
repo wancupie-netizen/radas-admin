@@ -2,6 +2,10 @@
 import { useRef, useState } from 'react';
 import {
   brief,
+  writing,
+  normal,
+  count,
+  splitNarration,
   objectives,
   outline,
   scriptText,
@@ -36,7 +40,62 @@ export default function Director({
     [working, busy] = useState(false),
     [message, report] = useState('');
   const scenes = slots(p.template);
-  async function generate() {
+  const [narration, write] = useState(
+    p.outline ? scriptText(p.template, p.edits) : '',
+  );
+  const [review, reviewed] = useState('');
+  const [original, remember] = useState('');
+  const [changed, modify] = useState(false);
+  const [phase, setPhase] = useState('');
+  const size = count(narration);
+  const min = p.template === 'T01' ? 125 : 90,
+    max = p.template === 'T01' ? 145 : 105;
+  const plan = preview?.plan ?? (!changed ? p.outline : undefined);
+  const assessment = [
+    review && original !== narration
+      ? 'Ulasan ini merujuk kepada skrip sebelum pindaan.'
+      : '',
+    review,
+    plan?.review,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  const board = plan
+    ? [
+        plan.topic,
+        plan.angle,
+        ...scenes.map((s, i) =>
+          [
+            'Babak ' + (i + 1) + ' · ' + s.start + '–' + s.end + 's',
+            'Visual · ' + plan.visuals[i],
+            ...s.fields.map(
+              (f) =>
+                f.label +
+                ' · ' +
+                ((preview?.edits ?? p.edits)[f.key] ?? f.initial),
+            ),
+          ].join('\n'),
+        ),
+      ].join('\n\n')
+    : '';
+  function txt(name: string, value: string) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(
+      new Blob([value], { type: 'text/plain;charset=utf-8' }),
+    );
+    link.download = 'RADAS-' + p.template + '-' + name + '.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      report('Disalin. Boleh tampal dalam chat.');
+    } catch {
+      report('Pelayar menyekat salinan. Gunakan eksport TXT.');
+    }
+  }
+  async function generate(mode: 'script' | 'board') {
     if (working || locked) return;
     const details = brief.safeParse({
       topic,
@@ -54,22 +113,54 @@ export default function Director({
     } catch (e) {
       return report(String(e));
     }
-    if (
-      preview &&
-      !confirm('Gantikan cadangan semasa dengan penjanaan AI berbayar baharu?')
+    if (mode === 'board') {
+      try {
+        splitNarration(p.template, narration);
+      } catch (e) {
+        return report(e instanceof Error ? e.message : 'Semak skrip.');
+      }
+      if (
+        !confirm(
+          'Luluskan narasi ini dan gunakan satu permintaan AI untuk storyboard?',
+        )
+      )
+        return;
+    } else if (
+      narration.trim() &&
+      !confirm(
+        'Jana semula skrip sahaja? Skrip baharu akan menggantikan cadangan sementara.',
+      )
     )
       return;
+    setPhase(mode);
     busy(true);
     report('');
     try {
       const res = await fetch('/admin/api/motion/script', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: p, brief: details.data }),
+        body: JSON.stringify({
+          project: p,
+          brief: details.data,
+          mode,
+          narration,
+        }),
         signal: AbortSignal.timeout(55000),
       });
       const data = (await res.json()) as Preview & { error?: string };
       if (!res.ok) return report(data.error || 'Penjanaan gagal.');
+      if (mode === 'script') {
+        const result = writing.parse(data);
+        write(result.narration);
+        remember(result.narration);
+        reviewed(result.angle + '\n\n' + result.review);
+        show(null);
+        modify(true);
+        report('Baca dan pinda narasi dahulu. Storyboard belum dijana.');
+        return;
+      }
+      if (normal(scriptText(p.template, data.edits)) !== normal(narration))
+        return report('Narasi berbeza. Storyboard ditolak.');
       const plan = outline.parse(data.plan);
       draft.parse({ ...p, edits: data.edits, outline: plan });
       show({ edits: data.edits, plan });
@@ -100,8 +191,6 @@ export default function Director({
     modal.current?.close();
     apply(next);
   }
-  const narration = scriptText(p.template, preview?.edits ?? p.edits);
-  const plan = preview?.plan ?? p.outline;
   return (
     <div className="rms-ai">
       <button
@@ -179,16 +268,77 @@ export default function Director({
             />
           </label>
           <p>
-            Satu permintaan API berbayar setiap kali jana. Tajuk, jenama,
-            arahan, bahan rujukan dan angka berkaitan dihantar kepada penyedia
-            AI Prompt Studio. Semak fakta sendiri.
+            Setiap penjanaan menggunakan satu permintaan API berbayar. Satu
+            untuk skrip dan satu lagi selepas kelulusan untuk storyboard. Teks,
+            arahan dan bahan rujukan dihantar kepada penyedia AI. Semak fakta
+            secara manual.
           </p>
-          <button className="rms-launch" disabled={locked} onClick={generate}>
-            {working
-              ? 'Sedang menjana…'
-              : preview
-                ? 'Jana semula'
-                : 'Jana skrip & storyboard'}
+          <button
+            className="rms-launch"
+            disabled={locked}
+            onClick={() => generate('script')}
+          >
+            {working && phase === 'script'
+              ? 'Menulis dan menyemak…'
+              : narration
+                ? 'Jana semula skrip sahaja'
+                : 'Jana skrip sahaja'}
+          </button>
+          <h2>1 · Semak narasi</h2>
+          <label>
+            Narasi penuh · {size} perkataan
+            <textarea
+              placeholder="Tampal skrip sendiri atau jana dengan AI"
+              rows={10}
+              maxLength={3500}
+              value={narration}
+              onChange={(e) => {
+                write(e.target.value);
+                modify(true);
+                show(null);
+                report('');
+              }}
+            />
+          </label>
+          <p>
+            Sasaran {min}–{max} perkataan.{' '}
+            {size > max
+              ? 'Cuba pendekkan supaya suara tidak tergesa-gesa.'
+              : size && size < min
+                ? 'Semak ruang senyap dan isi yang boleh diperincikan.'
+                : ''}{' '}
+            Pindaan narasi akan membuang cadangan storyboard sementara.
+          </p>
+          {assessment && (
+            <div className="rms-audit">
+              <b>Ulasan editorial AI</b>
+              <p style={{ whiteSpace: 'pre-line' }}>{assessment}</p>
+              <button onClick={() => txt('semakan', assessment)}>
+                Eksport laporan semakan AI
+              </button>
+            </div>
+          )}
+          <div className="rms-copy">
+            <button disabled={!size} onClick={() => copy(narration)}>
+              Salin narasi penuh
+            </button>
+            <button disabled={!size} onClick={() => txt('narasi', narration)}>
+              Eksport narasi TXT
+            </button>
+          </div>
+          <p>
+            Simpan TXT sebelum keluar atau refresh. Narasi sementara belum
+            disimpan ke awan.
+          </p>
+          <h2>2 · Storyboard</h2>
+          <button
+            disabled={locked || !size}
+            className="rms-launch"
+            onClick={() => generate('board')}
+          >
+            {working && phase === 'board'
+              ? 'Menyusun babak…'
+              : 'Lulus skrip & jana storyboard'}
           </button>
           <p role="status">{message}</p>
           {plan && (
@@ -198,18 +348,21 @@ export default function Director({
                 {plan.topic}
               </h2>
               <p>{plan.angle}</p>
-              <p>
-                <b>Semakan fakta</b> · {plan.review}
-              </p>
-              <label>
-                Narasi penuh · {narration.trim().split(/\s+/).length} perkataan
-                <textarea
-                  readOnly
-                  rows={7}
-                  value={narration}
-                  onFocus={(e) => e.target.select()}
-                />
-              </label>
+              <div className="rms-copy">
+                <button onClick={() => copy(board)}>
+                  Salin keseluruhan storyboard
+                </button>
+                <button
+                  onClick={() =>
+                    txt(
+                      'storyboard',
+                      [narration, board, assessment].join('\n\n'),
+                    )
+                  }
+                >
+                  Eksport storyboard TXT
+                </button>
+              </div>
               {scenes.map((s, i) => (
                 <details key={i} open={i === 0}>
                   <summary>
@@ -246,7 +399,7 @@ export default function Director({
                           )}
                         <textarea
                           rows={f.words ? 2 : 1}
-                          readOnly={!preview}
+                          readOnly={!preview || !!f.words}
                           maxLength={300}
                           value={v}
                           onChange={(e) =>
