@@ -1,0 +1,22 @@
+.prompt-modes {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  background: #fff;
+  border-bottom: 1px solid #d5e2da;
+  padding: 10px;
+  font: 600 14px Arial;
+}
+.prompt-modes a {
+  padding: 10px 14px;
+  color: #366451;
+  text-decoration: none;
+  border-radius: 9px;
+}
+.prompt-modes a:hover {
+  background: #eef5f1;
+}
+.prompt-modes a[aria-current] {
+  background: #11674f;
+  color: white;
+}

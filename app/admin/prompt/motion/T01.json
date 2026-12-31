@@ -1,0 +1,102 @@
+{
+  "brand": "TERATAK ISTERI MALAM",
+  "episode": "A01",
+  "paper": "#fff3dc",
+  "wine": "#601c37",
+  "ink": "#12253b",
+  "gold": "#ffc781",
+  "art": "story.png",
+  "audio": "voice01.m4a",
+  "seconds": 60,
+  "scenes": [
+    [0, 0, "Dah sampai rumah.", "Kenapa belum keluar?", "light"],
+    [3.7, 1, "Enjin dah mati.", "Abang masih di situ.", "dark"],
+    [7, 2, "Tujuh malam.", "Kerja belum habis?", "dark"],
+    [11, 1, "Satu lagi", "pesanan masuk.", "dark"],
+    [16, 2, "Badan di rumah.", "Fikiran di pejabat.", "light"],
+    [20, -1, "Pemisahan mental", "daripada kerja", "light"],
+    [31, -2, "Apa kata", "kajian?", "dark"],
+    [43, 1, "Mungkin dia", "perlukan ruang.", "dark"],
+    [50, 3, "Cuba tanya", "dengan lembut.", "light"],
+    [55, 3, "Satu soalan.", "Ruang untuk bercerita.", "dark"]
+  ],
+  "captions": [
+    [0, "Kereta dah sampai di depan rumah."],
+    [2.2, "Enjin dah mati."],
+    [3.7, "Tapi kenapa abang masih\nduduk dalam kereta?"],
+    [7, "Jam dah pukul tujuh."],
+    [8.5, "Di pejabat tadi, bos minta laporan."],
+    [11, "Dalam perjalanan balik pula,\ntelefon berbunyi."],
+    [13.9, "Pelanggan nak jawapan malam ni juga."],
+    [16, "Badan dah sampai rumah."],
+    [17.5, "Fikiran?"],
+    [18.4, "Masih di tempat kerja."],
+    [20, "Dalam psikologi kerja, ada satu konsep"],
+    [22, "yang dipanggil pemisahan mental\ndaripada kerja."],
+    [
+      26.2,
+      "Maksudnya, kita berhenti memikirkan\nurusan kerja ketika waktu rehat."
+    ],
+    [31, "Kajian yang melibatkan lebih\ntiga puluh lapan ribu pekerja"],
+    [
+      35.4,
+      "mendapati, mereka yang lebih mudah\nmelepaskan fikiran daripada kerja"
+    ],
+    [39.2, "cenderung rasa kurang letih\ndan tidur lebih lena."],
+    [43, "Bagi sesetengah orang, kereta\nmungkin ruang untuk bertenang."],
+    [46.6, "Tapi kita tak tahu sebab sebenar\nselagi kita tak tanya."],
+    [50, "Cuba tanya begini."],
+    [51.5, "Abang nak rehat sekejap,\natau nak saya teman?"],
+    [55, "Kadang-kadang, satu soalan kecil"],
+    [57.1, "dah cukup untuk membuka\nruang bercerita."]
+  ],
+  "details": [
+    {
+      "layout": 0
+    },
+    {
+      "layout": 1
+    },
+    {
+      "layout": 2,
+      "line": "19:00    •    Laporan belum siap"
+    },
+    {
+      "layout": 3,
+      "line": "“Boleh jawab malam ni?”"
+    },
+    {
+      "layout": 4,
+      "line": "Rumah    ←    19:00    →    Kerja"
+    },
+    {
+      "layout": 5,
+      "from": "Kerja",
+      "to": "Rehat",
+      "line": "“Esok saya sambung.”",
+      "line2": "Masa untuk diri sendiri"
+    },
+    {
+      "layout": 6,
+      "count": 38124,
+      "units": 91,
+      "label": "pekerja dalam 91 sampel",
+      "description": "Lebih mudah melupakan kerja dikaitkan dengan",
+      "line": "Kurang keletihan",
+      "line2": "Tidur lebih lena",
+      "source": "Wendsche & Lohmann-Haislah (2017) · PMID 28133454"
+    },
+    {
+      "layout": 7,
+      "line": "Tanya dulu, elakkan meneka."
+    },
+    {
+      "layout": 8,
+      "line": "“Nak saya teman?”"
+    },
+    {
+      "layout": 9,
+      "line": "Teratak Isteri Malam"
+    }
+  ]
+}

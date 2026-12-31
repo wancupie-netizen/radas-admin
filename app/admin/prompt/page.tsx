@@ -1,5 +1,6 @@
 import { requireChatGPTUser } from '../../chatgpt-auth';
 import AdminHeader from '../admin-header';
+import Modes from './modes';
 import Studio from './studio';
 import './studio.css';
 
@@ -11,7 +12,9 @@ export default async function Page() {
   return (
     <>
       <AdminHeader active="prompt" />
+      <Modes />
       <Studio />
     </>
   );
 }
+
