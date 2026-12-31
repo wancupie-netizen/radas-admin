@@ -292,7 +292,7 @@ export default function Workspace() {
       <div>
         <header>
           <div>
-            <small>RADAS / V1.2C.2</small>
+            <small>RADAS / V1.2C.3</small>
             <h1>Motion Studio</h1>
           </div>
           <span role="status">

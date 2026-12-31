@@ -1,4 +1,6 @@
 'use client';
+import { quality, terms, assetIssue } from './checks';
+import { looks } from './plan';
 import { useRef, useState } from 'react';
 import {
   brief,
@@ -42,6 +44,9 @@ export default function Director({
   const [preview, show] = useState<Preview | null>(null),
     [working, busy] = useState(false),
     [message, report] = useState('');
+  const [look, style] = useState<string>(
+    p.outline?.direction?.look ?? looks[0],
+  );
   const scenes = slots(p.template);
   const [narration, write] = useState(
     p.outline ? scriptText(p.template, p.edits) : '',
@@ -65,11 +70,32 @@ export default function Director({
     .join('\n\n');
   const map = assetMap(p.template);
   const dir = plan?.direction;
+  const check = plan
+    ? quality(p.template, plan, preview?.edits ?? p.edits)
+    : { errors: [], notes: [] };
+  const prompts =
+    dir?.assets.map((v, i) =>
+      [
+        dir.look || look,
+        dir.reference,
+        p.template === 'T01'
+          ? 'A single square illustration, center-safe portrait crop.'
+          : i === 0
+            ? 'Vertical 9:16, 11-second clip.'
+            : i === 1
+              ? 'Preserve the supplied cover artwork exactly.'
+              : 'Vertical 9:16 still.',
+        v,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    ) ?? [];
   const assets = dir
     ? [
+        'Gaya · ' + (dir.look || look),
         'Kesinambungan · ' + dir.continuity,
         'Motif · ' + dir.motif,
-        ...dir.assets.map((v, i) => map.names[i] + ' · ' + v),
+        ...prompts.map((v, i) => map.names[i] + ' · ' + v),
       ].join('\n')
     : '';
   function adjust(change: Partial<NonNullable<Outline['direction']>>) {
@@ -132,12 +158,16 @@ export default function Director({
       report('Pelayar menyekat salinan. Gunakan eksport TXT.');
     }
   }
-  async function generate(mode: 'script' | 'board') {
+  async function generate(
+    mode: 'script' | 'board' | 'scene' | 'asset',
+    index = 0,
+  ) {
     if (working || locked) return;
     const details = brief.safeParse({
       topic,
       audience,
       objective,
+      look,
       source,
       notes,
     });
@@ -150,7 +180,19 @@ export default function Director({
     } catch (e) {
       return report(String(e));
     }
-    if (mode === 'board') {
+    const partial = mode === 'scene' || mode === 'asset';
+    if (partial) {
+      if (
+        !plan ||
+        !dir ||
+        !confirm(
+          'Gunakan satu permintaan AI berbayar untuk menggantikan ' +
+            (mode === 'scene' ? 'babak ' + (index + 1) : map.names[index]) +
+            ' sahaja?',
+        )
+      )
+        return;
+    } else if (mode === 'board') {
       try {
         splitNarration(p.template, narration);
       } catch (e) {
@@ -177,15 +219,44 @@ export default function Director({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          project: p,
+          project: partial
+            ? { ...p, outline: plan, edits: { ...p.edits, ...preview?.edits } }
+            : p,
+          index,
           brief: details.data,
           mode,
           narration,
         }),
         signal: AbortSignal.timeout(55000),
       });
-      const data = (await res.json()) as Preview & { error?: string };
+      const data = (await res.json()) as Preview & {
+        error?: string;
+        prompt: string;
+        visual: string;
+        camera: string;
+        emotion: string;
+      };
       if (!res.ok) return report(data.error || 'Penjanaan gagal.');
+      if (partial && plan && dir) {
+        const next = structuredClone({
+          plan,
+          edits: { ...p.edits, ...preview?.edits },
+        });
+        const d = next.plan.direction!;
+        if (mode === 'asset') d.assets[index] = data.prompt;
+        else {
+          next.plan.visuals[index] = data.visual;
+          d.shots[index] = { camera: data.camera, emotion: data.emotion };
+          for (const f of scenes[index].fields)
+            if (!f.words) next.edits[f.key] = data.edits[f.key];
+        }
+        if (normal(scriptText(p.template, next.edits)) !== normal(narration))
+          return report('Perubahan narasi disekat.');
+        draft.parse({ ...p, outline: next.plan, edits: next.edits });
+        show(next);
+        report('Pindaan siap. Semak sebelum simpan sebagai projek baharu.');
+        return;
+      }
       if (mode === 'script') {
         const result = writing.parse(data);
         write(result.narration);
@@ -198,9 +269,9 @@ export default function Director({
       }
       if (normal(scriptText(p.template, data.edits)) !== normal(narration))
         return report('Narasi berbeza. Storyboard ditolak.');
-      const plan = outline.parse(data.plan);
-      draft.parse({ ...p, edits: data.edits, outline: plan });
-      show({ edits: data.edits, plan });
+      const parsedPlan = outline.parse(data.plan);
+      draft.parse({ ...p, edits: data.edits, outline: parsedPlan });
+      show({ edits: data.edits, plan: parsedPlan });
       report('Cadangan siap. Semak semua babak sebelum meluluskan.');
     } catch {
       report(
@@ -249,6 +320,11 @@ export default function Director({
           <b>
             {p.template} · {p.brand}
           </b>
+          {working ? (
+            <span role="status">Menjana…</span>
+          ) : (phase === 'scene' || phase === 'asset') && message ? (
+            <span style={{ maxWidth: '55%', fontSize: 12 }}>{message}</span>
+          ) : null}
           <button disabled={working} onClick={() => modal.current?.close()}>
             Tutup ×
           </button>
@@ -276,6 +352,14 @@ export default function Director({
               maxLength={120}
               onChange={(e) => target(e.target.value)}
             />
+          </label>
+          <label>
+            Gaya visual untuk storyboard baharu
+            <select value={look} onChange={(e) => style(e.target.value)}>
+              {looks.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
           </label>
           <label>
             Objektif
@@ -320,7 +404,8 @@ export default function Director({
             Setiap penjanaan menggunakan satu permintaan API berbayar. Satu
             untuk skrip dan satu lagi selepas kelulusan untuk storyboard. Teks,
             arahan dan bahan rujukan dihantar kepada penyedia AI. Semak fakta
-            secara manual.
+            secara manual. Menjana semula satu aset atau babak menggunakan satu
+            permintaan tambahan.
           </p>
           <button
             className="rms-launch"
@@ -358,6 +443,9 @@ export default function Director({
                 : ''}{' '}
             Pindaan narasi akan membuang cadangan storyboard sementara.
           </p>
+          {terms(narration).length > 0 && (
+            <p>Semak bahasa narasi · {terms(narration).join(' / ')}</p>
+          )}
           {assessment && (
             <div className="rms-audit">
               <b>Ulasan editorial AI</b>
@@ -397,6 +485,43 @@ export default function Director({
                 {plan.topic}
               </h2>
               <p>{plan.angle}</p>
+              {dir && !preview && (
+                <button
+                  onClick={() =>
+                    show({ plan: structuredClone(plan), edits: { ...p.edits } })
+                  }
+                >
+                  Sunting salinan pelan
+                </button>
+              )}
+              {dir && (
+                <div className="rms-audit">
+                  <h2>Semakan produksi</h2>
+                  <p>
+                    {dir.look || 'Pelan terdahulu'} · {check.errors.length}{' '}
+                    perlu dibaiki · {check.notes.length} cadangan
+                  </p>
+                  {check.errors.map((x, i) => (
+                    <p role="alert" key={i}>
+                      {x}
+                    </p>
+                  ))}
+                  {check.notes.length > 0 && (
+                    <details>
+                      <summary>
+                        Bahasa, pengulangan dan kesesuaian visual
+                      </summary>
+                      {check.notes.map((x, i) => (
+                        <p key={i}>{x}</p>
+                      ))}
+                    </details>
+                  )}
+                  <p>
+                    Semakan berdasarkan perkataan dan pola. Sahkan sendiri
+                    konteks, fakta serta rupa watak.
+                  </p>
+                </div>
+              )}
               {dir && (
                 <div className="rms-audit">
                   <h2>Kesinambungan & aset</h2>
@@ -423,24 +548,54 @@ export default function Director({
                       onChange={(e) => adjust({ motif: e.target.value })}
                     />
                   </label>
-                  <details>
+                  <label>
+                    Rujukan bersama · English
+                    <textarea
+                      readOnly={!preview}
+                      rows={4}
+                      maxLength={450}
+                      value={dir.reference ?? ''}
+                      onChange={(e) => adjust({ reference: e.target.value })}
+                    />
+                  </label>
+                  <details open={check.errors.length > 0}>
                     <summary>Senarai aset · {dir.assets.length}</summary>
                     {dir.assets.map((v, i) => (
-                      <label key={i}>
-                        {map.names[i]}
-                        <textarea
-                          readOnly={!preview}
-                          maxLength={300}
-                          value={v}
-                          onChange={(e) =>
-                            adjust({
-                              assets: dir.assets.map((x, j) =>
-                                i === j ? e.target.value : x,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
+                      <div key={i}>
+                        <label>
+                          {map.names[i]} · English
+                          <textarea
+                            readOnly={!preview}
+                            maxLength={800}
+                            rows={5}
+                            value={v}
+                            onChange={(e) =>
+                              adjust({
+                                assets: dir.assets.map((x, j) =>
+                                  i === j ? e.target.value : x,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <div className="rms-copy">
+                          <button
+                            disabled={
+                              !!assetIssue(v) ||
+                              !!assetIssue(dir.reference ?? '')
+                            }
+                            onClick={() => copy(prompts[i])}
+                          >
+                            Salin prompt {map.names[i]}
+                          </button>
+                          <button
+                            disabled={locked}
+                            onClick={() => generate('asset', i)}
+                          >
+                            Jana semula {map.names[i]}
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </details>
                   <button onClick={() => copy(assets)}>
@@ -518,6 +673,14 @@ export default function Director({
                         />
                       </label>
                     ))}
+                  {dir && (
+                    <button
+                      disabled={locked}
+                      onClick={() => generate('scene', i)}
+                    >
+                      Jana semula babak {i + 1} sahaja
+                    </button>
+                  )}
                   {s.fields.map((f) => {
                     const v = (preview?.edits ?? p.edits)[f.key] ?? f.initial;
                     return (
@@ -564,9 +727,15 @@ export default function Director({
                     arahan visual. Audio dan gambar contoh kekal sehingga
                     diganti di PC.
                   </p>
+                  {check.errors.length > 0 && (
+                    <p role="alert">
+                      Betulkan {check.errors.length} isu dalam Semakan produksi
+                      sebelum lulus.
+                    </p>
+                  )}
                   <button
                     className="rms-launch"
-                    disabled={locked}
+                    disabled={locked || check.errors.length > 0}
                     onClick={() => approve(preview)}
                   >
                     Lulus & simpan sebagai projek baharu

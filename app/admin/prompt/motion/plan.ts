@@ -7,7 +7,16 @@ export const objectives = [
   'Jualan lembut',
 ] as const;
 export const notesLimit = 5000;
+export const looks = [
+  'Mixed Media + Mini Documentary',
+  'Cinematic Storytelling',
+  'Educational Motion Graphics',
+  'Mini Documentary',
+  'Mixed Media',
+  'Premium Product Explainer',
+] as const;
 export const brief = z.object({
+  look: z.enum(looks).default(looks[0]),
   topic: z.string().trim().min(3).max(140),
   audience: z.string().trim().min(2).max(120),
   objective: z.enum(objectives),
@@ -15,9 +24,11 @@ export const brief = z.object({
   notes: z.string().max(notesLimit),
 });
 export const direction = z.object({
+  look: z.enum(looks).optional(),
+  reference: z.string().max(450).optional(),
   continuity: z.string().max(300),
   motif: z.string().max(300),
-  assets: z.array(z.string().max(300)).max(4),
+  assets: z.array(z.string().max(800)).max(4),
   shots: z
     .array(
       z.object({ camera: z.string().max(200), emotion: z.string().max(120) }),

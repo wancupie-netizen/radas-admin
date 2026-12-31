@@ -1,3 +1,4 @@
+import { quality } from '../../admin/prompt/motion/checks';
 import { owner, allowedOrigin } from '../../../lib/admin-auth';
 import { storageBucket } from '../../../lib/storage';
 import { mutation } from '../../admin/prompt/motion/library';
@@ -55,6 +56,17 @@ export async function POST(req: Request) {
     return reply({ error: 'Permintaan tidak sah.' }, 400);
   const parsed = mutation.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({ error: 'Semak medan projek.' }, 400);
+  if (parsed.data.action === 'save') {
+    const project = parsed.data.data;
+    if (project.stage === 'Lulus' && project.outline?.direction?.look) {
+      const issues = quality(
+        project.template,
+        project.outline,
+        project.edits,
+      ).errors;
+      if (issues.length) return reply({ error: issues[0] }, 422);
+    }
+  }
   try {
     return reply(await db().change(parsed.data));
   } catch (e) {
