@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import {
   styles,
   storyboard,
@@ -7,67 +7,226 @@ import {
   type Draft,
   type Style,
 } from './project';
-
-const key = 'radas.admin.motion.12a';
+import {
+  brands,
+  stages,
+  draft,
+  type Project,
+  type Entry,
+  type Library,
+} from './library';
+const pendingKey = 'radas.motion.recovery12b';
+async function request<T>(body?: unknown, query = ''): Promise<T> {
+  const response = await fetch('/admin/api/motion' + query, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    ...(body
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Gagal menyimpan.');
+  return data;
+}
+const date = (ms: number) =>
+  new Date(ms).toLocaleString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur' });
 export default function Workspace() {
-  const [all, set] = useState<Draft[]>([]),
+  const changeId = useRef(0);
+  const [rows, setRows] = useState<Entry[]>([]),
+    [categories, setCategories] = useState<string[]>([]),
     [id, pick] = useState(''),
     [index, go] = useState(0);
-  const [status, report] = useState('Memuatkan…'),
+  const [dirty, mark] = useState(''),
+    [saving, busy] = useState(false),
+    [ready, enable] = useState(false),
     [error, warn] = useState(''),
-    [ready, enable] = useState(false);
+    [problem, stop] = useState('');
+  const [query, search] = useState(''),
+    [brand, filter] = useState(''),
+    [stage, limit] = useState(''),
+    [legacy, old] = useState<Project[]>([]);
+  const entry = rows.find((x) => x.data.id === id),
+    current = entry?.data;
+  const choices = Array.from(
+    new Set([...brands, ...categories, ...rows.map((x) => x.data.brand)]),
+  );
+  const visible = rows.filter(
+    ({ data: d }) =>
+      (!brand || d.brand === brand) &&
+      (!stage || stage === d.stage) &&
+      [d.name, d.template, d.brand]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const locked = !!dirty || saving;
   useEffect(() => {
-    try {
-      const rows: Draft[] = JSON.parse(localStorage.getItem(key) || '[]');
-      if (
-        !Array.isArray(rows) ||
-        !rows.every(
-          (x) =>
-            x &&
-            typeof x.id === 'string' &&
-            typeof x.name === 'string' &&
-            (x.template === 'T01' || x.template === 'T09') &&
-            x.edits &&
-            Object.values(x.edits).every((v) => typeof v === 'string'),
-        )
-      )
-        throw Error();
-      set(rows);
-      pick(rows[0]?.id || '');
-      report('Draf dalam pelayar ini');
-      enable(true);
-    } catch {
-      report('Storan gagal dibaca. Semak tetapan pelayar.');
-    }
+    let active = true;
+    request<Library>()
+      .then((data) => {
+        if (!active) return;
+        setRows(data.rows);
+        setCategories(data.categories);
+        enable(true);
+        try {
+          const originals: Draft[] = JSON.parse(
+            localStorage.getItem('radas.admin.motion.12a') || '[]',
+          );
+          const items = originals
+            .map((x) =>
+              draft.parse({
+                ...x,
+                stage: 'Draf',
+                brand: x.template === 'T01' ? brands[0] : brands[1],
+              }),
+            )
+            .filter((x) => !data.rows.some((r) => r.data.id === x.id));
+          const temp = sessionStorage.getItem(pendingKey);
+          if (temp) {
+            const d = draft.parse(JSON.parse(temp));
+            if (
+              !data.rows.some(
+                (r) => JSON.stringify(r.data) === JSON.stringify(d),
+              )
+            )
+              items.unshift({
+                ...d,
+                id: crypto.randomUUID(),
+                name: ('Pulih · ' + d.name).slice(0, 80),
+              });
+          }
+          old(items);
+        } catch {
+          warn('Draf lama tidak dapat dibaca. Salinan asal dikekalkan.');
+        }
+      })
+      .catch(() => {
+        if (active)
+          stop('Storan awan tidak dapat dibuka. Semak sesi dan muat semula.');
+      });
+    return () => {
+      active = false;
+    };
   }, []);
-  const current = all.find((x) => x.id === id);
-  function save(rows: Draft[]) {
-    set(rows);
-    try {
-      localStorage.setItem(key, JSON.stringify(rows));
-      report('Disimpan dalam pelayar ini');
-    } catch {
-      report('Gagal simpan. Eksport JSON sebelum keluar.');
+  useEffect(() => {
+    if (!dirty) return;
+    function guard(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
     }
-  }
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
+  useEffect(() => {
+    const row = rows.find((x) => x.data.id === dirty);
+    if (!row || saving || problem) return;
+    const serial = changeId.current;
+    const timer = setTimeout(async () => {
+      busy(true);
+      try {
+        const { saved } = await request<{ saved: Entry }>({
+          action: 'save',
+          data: row.data,
+          version: row.version,
+        });
+        setRows((prev) =>
+          prev.map((x) =>
+            x.data.id === dirty ? { ...saved, data: x.data } : x,
+          ),
+        );
+        if (serial === changeId.current) {
+          mark('');
+          try {
+            sessionStorage.removeItem(pendingKey);
+          } catch {}
+        }
+        old((prev) => prev.filter((x) => x.id !== dirty));
+      } catch (e) {
+        stop(e instanceof Error ? e.message : 'Simpanan gagal.');
+      } finally {
+        busy(false);
+      }
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [dirty, rows, saving, problem]);
   function open(value: string) {
     pick(value);
     go(0);
     warn('');
   }
+  function save(data: Project, base?: Entry) {
+    changeId.current++;
+    setRows((prev) => [
+      {
+        version: base?.version ?? null,
+        history: base?.history ?? [],
+        data,
+        time: Date.now(),
+      },
+      ...prev.filter(
+        (x) => x.data.id !== data.id && (!problem || x.data.id !== dirty),
+      ),
+    ]);
+    mark(data.id);
+    warn('');
+    stop('');
+    try {
+      sessionStorage.setItem(pendingKey, JSON.stringify(data));
+    } catch {
+      warn('Salinan pemulihan sesi tidak tersedia.');
+    }
+  }
+  function start(d: Project) {
+    save(d);
+    open(d.id);
+    search('');
+    filter('');
+    limit('');
+  }
   function add(template: Style) {
-    const item = {
+    start({
       template,
       id: crypto.randomUUID(),
-      name: 'Projek ' + template + ' · ' + (all.length + 1),
+      name: 'Projek ' + template + ' · ' + (rows.length + 1),
       edits: {},
-    };
-    save([item, ...all]);
-    open(item.id);
+      stage: 'Draf',
+      brand: brand || brands[template === 'T01' ? 0 : 1],
+    });
   }
-  function update(d: Draft) {
+  function duplicate(d: Project) {
+    start({
+      ...d,
+      id: crypto.randomUUID(),
+      stage: 'Draf',
+      name: ('Salinan · ' + d.name).slice(0, 80),
+    });
+  }
+  function update(d: Project) {
+    save(d, entry);
+  }
+  async function action(run: () => Promise<void>) {
+    busy(true);
     warn('');
-    save(all.map((x) => (x.id === d.id ? d : x)));
+    try {
+      await run();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'Operasi gagal.');
+    } finally {
+      busy(false);
+    }
+  }
+  function newBrand() {
+    const name = prompt('Nama kategori baharu')?.trim();
+    if (!name || choices.includes(name)) return;
+    void action(async () => {
+      await request({ action: 'brand', name });
+      setCategories([...categories, name]);
+      if (current) update({ ...current, brand: name });
+    });
   }
   function download(d: Draft) {
     try {
@@ -92,55 +251,203 @@ export default function Workspace() {
   }
   const list = current ? storyboard(current.template) : [],
     scene = list[index];
+  const cards = (['T01', 'T09'] as const).map((t) => (
+    <button
+      key={t}
+      disabled={!ready || locked}
+      className={'rms-card ' + t}
+      onClick={() => add(t)}
+    >
+      <small>
+        {t}　/　{t === 'T01' ? '60s' : '45s'}　＋
+      </small>
+      <strong>{styles[t]}</strong>
+    </button>
+  ));
   return (
     <main className="rms">
       <div>
         <header>
           <div>
-            <small>RADAS / V1.2A</small>
+            <small>RADAS / V1.2B</small>
             <h1>Motion Studio</h1>
           </div>
-          <span role="status">{status}</span>
+          <span role="status">
+            {problem
+              ? 'Belum disimpan'
+              : saving
+                ? 'Memproses…'
+                : dirty
+                  ? 'Menunggu simpanan…'
+                  : ready
+                    ? 'Awan · Terkini'
+                    : 'Memuatkan…'}
+          </span>
         </header>
-        <div className="rms-grid">
-          <aside>
-            <h2>Projek baharu</h2>
-            {(['T01', 'T09'] as const).map((t) => (
-              <button
-                key={t}
-                disabled={!ready}
-                className={'rms-card ' + t}
-                onClick={() => add(t)}
-              >
-                <small>
-                  {t}　/　{t === 'T01' ? '60s' : '45s'}　＋
-                </small>
-                <strong>{styles[t]}</strong>
+        {(problem || error) && (
+          <p role="alert">
+            {problem || error}{' '}
+            {problem && (
+              <button onClick={() => (ready ? stop('') : location.reload())}>
+                Cuba lagi
               </button>
-            ))}
-            <h2>Draf saya · {all.length}</h2>
-            {all.map((x) => (
-              <button
-                key={x.id}
-                aria-pressed={x.id === id}
-                onClick={() => open(x.id)}
-              >
-                {x.name || 'Tanpa tajuk'}
+            )}
+          </p>
+        )}
+        {!current || !entry ? (
+          <div className="rms-home">
+            <aside>
+              <h2>Projek baharu</h2>
+              {cards}
+              <button disabled={!ready || locked} onClick={newBrand}>
+                ＋ Kategori jenama
               </button>
-            ))}
-          </aside>
-          <section>
-            {!current ? (
-              <>
-                <h2>Pilih gaya untuk mula</h2>
+              {legacy.length > 0 && (
+                <>
+                  <h2>Draf pelayar</h2>
+                  <p>Salin ke awan</p>
+                  {legacy.map((x) => (
+                    <button
+                      key={x.id}
+                      disabled={locked}
+                      onClick={() => start(x)}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </>
+              )}
+            </aside>
+            <section>
+              <h2>Projek saya · {rows.length}</h2>
+              <div className="rms-stats">
+                {stages.map((s) => (
+                  <button
+                    key={s}
+                    aria-pressed={stage === s}
+                    onClick={() => limit(stage === s ? '' : s)}
+                  >
+                    {s}
+                    <strong>
+                      {rows.filter((x) => x.data.stage === s).length}
+                    </strong>
+                  </button>
+                ))}
+              </div>
+              <div className="rms-filter">
+                <input
+                  type="search"
+                  placeholder="Cari nama, jenama atau template"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <select
+                  aria-label="Jenama"
+                  value={brand}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">Semua jenama</option>
+                  {choices.map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </div>
+              {ready && !visible.length && (
                 <p>
-                  T01 untuk cerita dan penerangan. T09 untuk pecahan belanja dan
-                  promosi buku. Setiap pilihan membuka salinan contoh yang boleh
-                  disunting.
+                  {rows.length
+                    ? 'Tiada projek sepadan.'
+                    : 'Pilih T01 atau T09 untuk memulakan projek.'}
                 </p>
-              </>
-            ) : (
-              <>
+              )}
+              {visible.map(({ data: d, time }) => (
+                <div className="rms-row" key={d.id}>
+                  <button disabled={locked} onClick={() => open(d.id)}>
+                    <b>{d.name || 'Tanpa tajuk'}</b>
+                    <span>
+                      {d.template} · {d.brand} · {date(time)}
+                    </span>
+                  </button>
+                  <em>{d.stage}</em>
+                  <button disabled={locked} onClick={() => duplicate(d)}>
+                    Gandakan
+                  </button>
+                </div>
+              ))}
+            </section>
+          </div>
+        ) : (
+          <div className="rms-grid">
+            <aside>
+              <button disabled={locked} onClick={() => open('')}>
+                ← Semua projek
+              </button>
+              <h2>Pengurusan</h2>
+              <fieldset disabled={saving}>
+                <label>
+                  Jenama
+                  <select
+                    value={current.brand}
+                    onChange={(e) =>
+                      update({ ...current, brand: e.target.value })
+                    }
+                  >
+                    {choices.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <button disabled={locked} onClick={newBrand}>
+                  ＋ Kategori jenama
+                </button>
+                <label>
+                  Status manual
+                  <select
+                    value={current.stage}
+                    onChange={(e) =>
+                      update({
+                        ...current,
+                        stage: e.target.value as Project['stage'],
+                      })
+                    }
+                  >
+                    {stages.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  disabled={locked && !problem}
+                  onClick={() => duplicate(current)}
+                >
+                  Gandakan
+                </button>
+              </fieldset>
+              <h2>Sejarah versi</h2>
+              {!entry.history.length && <p>Belum ada versi terdahulu.</p>}
+              {entry.history.map((h) => (
+                <button
+                  key={h.version}
+                  disabled={locked}
+                  onClick={() => {
+                    if (
+                      confirm('Pulihkan versi ini sebagai suntingan terkini?')
+                    )
+                      void action(async () =>
+                        update(
+                          await request<Project>(
+                            undefined,
+                            '?id=' + id + '&version=' + h.version,
+                          ),
+                        ),
+                      );
+                  }}
+                >
+                  Pulihkan · {date(h.time)}
+                </button>
+              ))}
+            </aside>
+            <section>
+              <fieldset>
                 <small>{styles[current.template]}　/　9:16　/　30 FPS</small>
                 <label>
                   Nama projek
@@ -200,48 +507,53 @@ export default function Workspace() {
                     Seterusnya →
                   </button>
                 </footer>
-              </>
-            )}
-          </section>
-          <aside>
-            <h2>Ke editor PC</h2>
-            <p>
-              JSON membawa teks dan tetapan. Audio, gambar dan klip kekal pada
-              PC.
-            </p>
-            <button
-              className="rms-export"
-              disabled={!current}
-              onClick={() => current && download(current)}
-            >
-              Eksport JSON ↓
-            </button>
-            {error && <p role="alert">{error}</p>}
-            <ol>
-              <li>Buka Motion Studio V1.1 di PC.</li>
-              <li>
-                Pilih <b>Import JSON</b> dan buka fail tadi.
-              </li>
-              <li>
-                Padankan suara dan aset dengan teks baharu sebelum pratonton dan
-                render.
-              </li>
-            </ol>
-            {current && (
+              </fieldset>
+            </section>
+            <aside>
+              <h2>Ke editor PC</h2>
+              <p>
+                JSON membawa teks dan tetapan. Audio, gambar dan klip kekal pada
+                PC.
+              </p>
               <button
+                className="rms-export"
+                disabled={!current}
+                onClick={() => current && download(current)}
+              >
+                Eksport JSON ↓
+              </button>
+              <ol>
+                <li>Buka Motion Studio V1.1 di PC.</li>
+                <li>
+                  Pilih <b>Import JSON</b> dan buka fail tadi.
+                </li>
+                <li>
+                  Padankan suara dan aset dengan teks baharu sebelum pratonton
+                  dan render.
+                </li>
+              </ol>
+              <button
+                disabled={locked}
                 onClick={() => {
-                  if (confirm('Padam draf ini daripada pelayar?')) {
-                    const rows = all.filter((x) => x.id !== id);
-                    save(rows);
-                    open(rows[0]?.id || '');
-                  }
+                  if (
+                    confirm('Buang projek dan sejarah daripada senarai awan?')
+                  )
+                    void action(async () => {
+                      await request({
+                        action: 'delete',
+                        id,
+                        version: entry.version,
+                      });
+                      setRows(rows.filter((x) => x.data.id !== id));
+                      open('');
+                    });
                 }}
               >
-                Padam draf
+                Buang projek
               </button>
-            )}
-          </aside>
-        </div>
+            </aside>
+          </div>
+        )}
       </div>
     </main>
   );
