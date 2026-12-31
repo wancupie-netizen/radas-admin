@@ -1,3 +1,4 @@
+import { outline } from './plan';
 import { z } from 'zod';
 import { storyboard } from './project';
 export const stages = [
@@ -24,6 +25,7 @@ export const draft = z
     edits: z.record(z.string().max(60), z.string().max(300)),
     brand: z.string().min(1).max(60),
     stage: z.enum(stages),
+    outline: outline.optional(),
   })
   .strict()
   .refine((d) => {

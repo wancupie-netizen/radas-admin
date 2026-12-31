@@ -1,4 +1,5 @@
 'use client';
+import Director from './director';
 import { useEffect, useState, useRef } from 'react';
 import {
   styles,
@@ -291,7 +292,7 @@ export default function Workspace() {
       <div>
         <header>
           <div>
-            <small>RADAS / V1.2B.1</small>
+            <small>RADAS / V1.2C</small>
             <h1>Motion Studio</h1>
           </div>
           <span role="status">
@@ -475,6 +476,12 @@ export default function Workspace() {
             <section>
               <fieldset>
                 <small>{styles[current.template]}　/　9:16　/　30 FPS</small>
+                <Director
+                  key={current.id}
+                  project={current}
+                  locked={locked}
+                  apply={start}
+                />
                 <label>
                   Nama projek
                   <input

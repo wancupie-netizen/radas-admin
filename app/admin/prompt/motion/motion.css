@@ -260,3 +260,54 @@
     flex-basis: 100%;
   }
 }
+.rms-ai {
+  margin: 12px 0 20px;
+}
+.rms .rms-launch {
+  background: #11674f;
+  color: #fff;
+  width: 100%;
+  padding: 12px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.rms-ai dialog {
+  margin: auto;
+  padding: 0 24px 24px;
+  width: min(710px, 96vw);
+  max-height: 90dvh;
+  overflow-y: auto;
+  color: #153f33;
+  background: white;
+  border: 0;
+  border-radius: 16px;
+  overscroll-behavior: contain;
+}
+.rms-ai dialog::backdrop {
+  background: #0b2c24a8;
+}
+.rms-ai header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 14px 0;
+  background: white;
+  border-bottom: 1px solid #cdded4;
+}
+.rms-ai details {
+  border: 1px solid #dae7de;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.rms-ai summary {
+  cursor: pointer;
+  font-weight: bold;
+  padding: 6px;
+}
+.rms-ai em {
+  color: #a0411c;
+}
+.rms-ai textarea[readonly] {
+  background: #f4f8f6;
+}
