@@ -28,7 +28,7 @@ async function request<T>(body?: unknown, query = ''): Promise<T> {
         }
       : {}),
   });
-  const data = (await response.json()) as T & {error?: string};
+  const data = (await response.json()) as T & { error?: string };
   if (!response.ok) throw Error(data.error || 'Gagal menyimpan.');
   return data;
 }
@@ -69,6 +69,21 @@ export default function Workspace() {
     request<Library>()
       .then((data) => {
         if (!active) return;
+        const view = new URLSearchParams(window.location.hash.slice(1));
+        const selected = data.rows.find(
+          (row) => row.data.id === view.get('projek'),
+        );
+        if (selected) {
+          pick(selected.data.id);
+          const n = Number(view.get('babak')) - 1;
+          go(
+            Number.isInteger(n) &&
+              n >= 0 &&
+              n < storyboard(selected.data.template).length
+              ? n
+              : 0,
+          );
+        }
         setRows(data.rows);
         setCategories(data.categories);
         enable(true);
@@ -153,6 +168,13 @@ export default function Workspace() {
     }, 800);
     return () => clearTimeout(timer);
   }, [dirty, rows, saving, problem]);
+  useEffect(() => {
+    if (!ready) return;
+    const url = new URL(window.location.href);
+    url.hash = id ? 'projek=' + id + '&babak=' + (index + 1) : '';
+    if (url.href !== window.location.href)
+      window.history.replaceState(window.history.state, '', url.href);
+  }, [ready, id, index]);
   function open(value: string) {
     pick(value);
     go(0);
@@ -269,7 +291,7 @@ export default function Workspace() {
       <div>
         <header>
           <div>
-            <small>RADAS / V1.2B</small>
+            <small>RADAS / V1.2B.1</small>
             <h1>Motion Studio</h1>
           </div>
           <span role="status">
@@ -298,6 +320,10 @@ export default function Workspace() {
           <div className="rms-home">
             <aside>
               <h2>Projek baharu</h2>
+              <p>
+                Pilih template untuk mencipta projek baharu. Untuk menyambung
+                suntingan, buka tajuk dalam “Projek saya”.
+              </p>
               {cards}
               <button disabled={!ready || locked} onClick={newBrand}>
                 ＋ Kategori jenama
@@ -362,7 +388,7 @@ export default function Workspace() {
               {visible.map(({ data: d, time }) => (
                 <div className="rms-row" key={d.id}>
                   <button disabled={locked} onClick={() => open(d.id)}>
-                    <b>{d.name || 'Tanpa tajuk'}</b>
+                    <b>{d.name || 'Tanpa tajuk'}</b> · Buka projek →
                     <span>
                       {d.template} · {d.brand} · {date(time)}
                     </span>
