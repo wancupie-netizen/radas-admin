@@ -14,6 +14,78 @@ export const brief = z.object({
   source: z.string().max(4500),
   notes: z.string().max(notesLimit),
 });
+export const direction = z.object({
+  continuity: z.string().max(300),
+  motif: z.string().max(300),
+  assets: z.array(z.string().max(300)).max(4),
+  shots: z
+    .array(
+      z.object({ camera: z.string().max(200), emotion: z.string().max(120) }),
+    )
+    .min(8)
+    .max(10),
+});
+export function assetMap(style: Style) {
+  if (style === 'T01')
+    return {
+      names: ['Ilustrasi A', 'Ilustrasi B', 'Ilustrasi C', 'Ilustrasi D'],
+      uses: [
+        'Ilustrasi A',
+        'Ilustrasi B',
+        'Ilustrasi C',
+        'Ilustrasi B',
+        'Ilustrasi A + C',
+        'Animasi peralihan',
+        'Grafik dua tindakan',
+        'Ilustrasi B',
+        'Ilustrasi D',
+        'Ilustrasi D',
+      ],
+      beats: [
+        'Pembuka',
+        'Latar',
+        'Perincian',
+        'Konflik',
+        'Perbandingan',
+        'Metafora',
+        'Dua tindakan',
+        'Contoh',
+        'Reaksi',
+        'Penutup',
+      ],
+    };
+  return {
+    names: ['Klip 11 saat', 'Kulit produk', 'Foto akhir'],
+    uses: [
+      'Animasi telefon',
+      'Tipografi',
+      'Grafik belanja',
+      'Klip 11 saat',
+      'Kulit produk',
+      'Ikon senarai',
+      'Ikon senarai',
+      'Foto akhir',
+    ],
+    beats: [
+      'Pembuka',
+      'Persoalan',
+      'Contoh',
+      'Cerita',
+      'Produk',
+      'Langkah awal',
+      'Langkah susulan',
+      'Penutup',
+    ],
+  };
+}
+export function displayLimit(key: string) {
+  if (key.startsWith('captions.')) return null;
+  if (key.startsWith('scenes.') || /^(intro|ending|question)\./.test(key))
+    return { words: 5, chars: 36 };
+  if (key.endsWith('.from') || key.endsWith('.to'))
+    return { words: 2, chars: 14 };
+  return { words: 7, chars: 55 };
+}
 export const outline = z
   .object({
     topic: z.string().max(140),
@@ -21,6 +93,7 @@ export const outline = z
     objective: z.enum(objectives),
     angle: z.string().max(300),
     review: z.string().max(500),
+    direction: direction.optional(),
     visuals: z.array(z.string().max(300)).min(8).max(10),
   })
   .strict();
@@ -87,6 +160,11 @@ export function splitNarration(style: Style, text: string) {
   if (n < fields.length || n > (style === 'T01' ? 180 : 135))
     throw Error('Panjang narasi tidak sesuai untuk durasi ini.');
   const total = fields.reduce((a, f) => a + f.words, 0);
+  let quoted = false;
+  const inQuote = words.map((w) => {
+    if ((w.match(/[“”"]/g)?.length ?? 0) % 2) quoted = !quoted;
+    return quoted;
+  });
   const costs = Array.from({ length: fields.length + 1 }, () =>
     Array<number>(n + 1).fill(Infinity),
   );
@@ -103,15 +181,39 @@ export function splitNarration(style: Style, text: string) {
       ) {
         const line = words.slice(j, k).join(' ');
         if (line.length > 300) break;
-        const penalty = /[.!?…][”"’]?$/u.test(line)
-          ? 0
-          : /[,;:][”"’]?$/u.test(line)
-            ? 0.45
-            : /\b(dan|yang|di|ke|daripada|untuk|dengan|sebab|atau|pada|dalam)$/i.test(
-                  line,
-                )
-              ? 3
-              : 1.4;
+        // Prefer whole clauses. Do not strand a discourse marker on the previous cue.
+        const ending = /[.!?…][”"’)]*$/u;
+        const comma = /[,;:][”"’)]*$/u;
+        const lead =
+          /^(pertama|kedua|ketiga|keempat|akhirnya|kadang-kadang|lama-kelamaan|sebaliknya|contohnya|sebenarnya|namun|kemudian|jadi|sebab itu|selepas itu|dalam diam),$/i;
+        const dangling =
+          /\b(dan|yang|di|ke|daripada|untuk|dengan|sebab|atau|pada|dalam|tetapi|apabila|kalau|bila|setiap|seperti|kerana|semasa|supaya|tak|akan|masih|sudah|mula|terlalu|tentang|sejak|lebih|dari|ada)$/i;
+        const tail = words.slice(Math.max(j, k - 2), k).join(' ');
+        const marker = lead.test(words[k - 1]) || lead.test(tail);
+        const nextLead =
+          lead.test(words[k] || '') ||
+          lead.test(words.slice(k, k + 2).join(' '));
+        const isolated =
+          k - j > 1 && ending.test(words[k - 2]) && !ending.test(words[k - 1]);
+        const insideQuote = inQuote[k - 1];
+        const penalty =
+          k === n
+            ? 0
+            : insideQuote
+              ? 12
+              : marker
+                ? 100
+                : isolated
+                  ? 12
+                  : nextLead
+                    ? 0
+                    : ending.test(line)
+                      ? 0
+                      : comma.test(line)
+                        ? 1.2
+                        : dangling.test(line)
+                          ? 9
+                          : 3.5;
         const score =
           costs[i][j] +
           (k - j - ideal) ** 2 / Math.max(1, ideal * 0.55) +

@@ -2,6 +2,8 @@
 import { useRef, useState } from 'react';
 import {
   brief,
+  assetMap,
+  displayLimit,
   notesLimit,
   writing,
   normal,
@@ -61,14 +63,48 @@ export default function Director({
   ]
     .filter(Boolean)
     .join('\n\n');
+  const map = assetMap(p.template);
+  const dir = plan?.direction;
+  const assets = dir
+    ? [
+        'Kesinambungan · ' + dir.continuity,
+        'Motif · ' + dir.motif,
+        ...dir.assets.map((v, i) => map.names[i] + ' · ' + v),
+      ].join('\n')
+    : '';
+  function adjust(change: Partial<NonNullable<Outline['direction']>>) {
+    if (preview && dir)
+      show({
+        ...preview,
+        plan: { ...preview.plan, direction: { ...dir, ...change } },
+      });
+  }
+  const warnings = scenes.map((s) =>
+    s.fields
+      .filter((f) => {
+        const cap = displayLimit(f.key),
+          value = (preview?.edits ?? p.edits)[f.key] ?? f.initial;
+        return cap && (count(value) > cap.words || value.length > cap.chars);
+      })
+      .map((f) => f.key),
+  );
   const board = plan
     ? [
         plan.topic,
         plan.angle,
+        assets,
         ...scenes.map((s, i) =>
           [
             'Babak ' + (i + 1) + ' · ' + s.start + '–' + s.end + 's',
             'Visual · ' + plan.visuals[i],
+            ...(dir?.shots[i]
+              ? [
+                  'Peranan · ' + map.beats[i],
+                  'Aset · ' + map.uses[i],
+                  'Kamera · ' + dir.shots[i].camera,
+                  'Emosi · ' + dir.shots[i].emotion,
+                ]
+              : []),
             ...s.fields.map(
               (f) =>
                 f.label +
@@ -361,6 +397,66 @@ export default function Director({
                 {plan.topic}
               </h2>
               <p>{plan.angle}</p>
+              {dir && (
+                <div className="rms-audit">
+                  <h2>Kesinambungan & aset</h2>
+                  <p>
+                    Arahan produksi untuk rujukan. Editor PC masih menggunakan
+                    aset dan animasi template sehingga aset diganti.
+                  </p>
+                  <label>
+                    Watak dan latar
+                    <textarea
+                      rows={3}
+                      readOnly={!preview}
+                      maxLength={300}
+                      value={dir.continuity}
+                      onChange={(e) => adjust({ continuity: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Motif pembuka dan penutup
+                    <textarea
+                      readOnly={!preview}
+                      maxLength={300}
+                      value={dir.motif}
+                      onChange={(e) => adjust({ motif: e.target.value })}
+                    />
+                  </label>
+                  <details>
+                    <summary>Senarai aset · {dir.assets.length}</summary>
+                    {dir.assets.map((v, i) => (
+                      <label key={i}>
+                        {map.names[i]}
+                        <textarea
+                          readOnly={!preview}
+                          maxLength={300}
+                          value={v}
+                          onChange={(e) =>
+                            adjust({
+                              assets: dir.assets.map((x, j) =>
+                                i === j ? e.target.value : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </details>
+                  <button onClick={() => copy(assets)}>
+                    Salin senarai aset
+                  </button>
+                </div>
+              )}
+              {warnings.some((x) => x.length > 0) && (
+                <p role="alert">
+                  Teks panjang pada babak{' '}
+                  {warnings
+                    .flatMap((x, i) => (x.length ? [i + 1] : []))
+                    .join(', ')}
+                  . Semak medan bertanda sebelum lulus.
+                </p>
+              )}
               <div className="rms-copy">
                 <button onClick={() => copy(board)}>
                   Salin keseluruhan storyboard
@@ -377,12 +473,13 @@ export default function Director({
                 </button>
               </div>
               {scenes.map((s, i) => (
-                <details key={i} open={i === 0}>
+                <details className="rms-scene" key={i} open={i === 0}>
                   <summary>
-                    Babak {i + 1} · {s.start}–{s.end}s
+                    Babak {i + 1} · {s.start}–{s.end}s · {map.beats[i]}{' '}
+                    {warnings[i].length > 0 ? ' · Semak teks' : ''}
                   </summary>
                   <label>
-                    Visual dan gerakan
+                    {dir ? 'Visual · ' + map.uses[i] : 'Visual dan gerakan'}
                     <textarea
                       readOnly={!preview}
                       maxLength={300}
@@ -401,11 +498,39 @@ export default function Director({
                       }
                     />
                   </label>
+                  {dir?.shots[i] &&
+                    (['camera', 'emotion'] as const).map((key) => (
+                      <label key={key}>
+                        {key === 'camera'
+                          ? 'Kamera dan peralihan'
+                          : 'Perubahan emosi'}
+                        <textarea
+                          readOnly={!preview}
+                          maxLength={key === 'camera' ? 200 : 120}
+                          value={dir.shots[i][key]}
+                          onChange={(e) =>
+                            adjust({
+                              shots: dir.shots.map((x, j) =>
+                                i === j ? { ...x, [key]: e.target.value } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
                   {s.fields.map((f) => {
                     const v = (preview?.edits ?? p.edits)[f.key] ?? f.initial;
                     return (
                       <label key={f.key}>
                         {f.label}
+                        {warnings[i].includes(f.key) && (
+                          <em>
+                            {' '}
+                            · Sasaran {
+                              displayLimit(f.key)?.words
+                            } perkataan, {displayLimit(f.key)?.chars} aksara
+                          </em>
+                        )}
                         {f.words > 0 &&
                           v.trim().split(/\s+/).length > f.words + 1 && (
                             <em> · Cadangan maksimum {f.words} perkataan</em>
